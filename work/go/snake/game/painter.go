@@ -21,8 +21,13 @@ const (
 	minWindowWidth  = 360
 	minWindowHeight = 320
 	startWidth      = 480
-	maxBoardWidth   = 900
-	maxBoardHeight  = 640
+	// usualBoardWidth and usualBoardHeight are what a new window's board fits in while its cells are large enough.
+	usualBoardWidth  = 900
+	usualBoardHeight = 640
+	// smallestCell is the cell size below which a new window grows beyond the usual board instead.
+	smallestCell = 20
+	// screenReserve is what a new window leaves free of the screen's width and height, for a title bar and panels.
+	screenReserve = 96
 
 	margin       = 16
 	headerHeight = 56
@@ -87,12 +92,17 @@ func newPainter() (*painter, error) {
 	return &painter{regular: regular, bold: bold}, nil
 }
 
-// windowSize returns the width and height of a new window, which fits the board of settings closely.
-func windowSize(settings rules.Settings) (int, int) {
+// windowSize returns the width and height of a new window on a screen of the given size.
+// The window fits the board of settings closely, and is larger for a large board as far as the screen has room.
+func windowSize(settings rules.Settings, screenWidth, screenHeight int) (width, height int) {
 	columns, rows := float64(settings.Width), float64(settings.Height)
-	cell := min(maxBoardWidth/columns, maxBoardHeight/rows)
-	width := max(startWidth, math.Round(columns*cell)+2*margin)
-	return int(width), int(math.Round(rows*cell)) + headerHeight + footerHeight
+	freeWidth := float64(screenWidth - screenReserve - 2*margin)
+	freeHeight := float64(screenHeight - screenReserve - headerHeight - footerHeight)
+	cell := max(smallestCell, min(usualBoardWidth/columns, usualBoardHeight/rows))
+	cell = min(cell, freeWidth/columns, freeHeight/rows)
+	width = int(math.Round(columns*cell)) + 2*margin
+	height = int(math.Round(rows*cell)) + headerHeight + footerHeight
+	return max(startWidth, width), max(minWindowHeight, height)
 }
 
 // draw fills screen with s, where scale is the number of pixels in one device-independent pixel.

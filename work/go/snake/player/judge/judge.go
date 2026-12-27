@@ -32,8 +32,13 @@ func First(state gameclient.State) []string {
 	return faults
 }
 
-// Pair returns the faults of after, the state a game sends next after before.
-func Pair(before, after gameclient.State) []string {
+// Sent is what the player has sent and the game had not yet acted on before a state came.
+type Sent struct {
+	Pause bool
+}
+
+// Pair returns the faults of after, the state a game sends next after before, when the player has sent what sent holds.
+func Pair(before, after gameclient.State, sent Sent) []string {
 	if faults := checkCells(after); len(faults) > 0 {
 		return faults
 	}
@@ -53,7 +58,7 @@ func Pair(before, after gameclient.State) []string {
 				before.HighScore, after.HighScore))
 		}
 	case after.Step == before.Step:
-		faults = append(faults, checkSameStep(before, after)...)
+		faults = append(faults, checkSameStep(before, after, sent)...)
 	case after.Step == before.Step+1:
 		faults = append(faults, checkStep(before, after)...)
 	default:
@@ -181,12 +186,14 @@ func checkFresh(state gameclient.State) []string {
 }
 
 // checkSameStep returns the faults of after when the snake has not moved since before.
-func checkSameStep(before, after gameclient.State) []string {
+func checkSameStep(before, after gameclient.State, sent Sent) []string {
 	var faults []string
 	change := [2]string{before.Status, after.Status}
 	allowed := [][2]string{{"waiting", "running"}, {"running", "paused"}, {"paused", "running"}}
 	if before.Status != after.Status && !slices.Contains(allowed, change) {
 		faults = append(faults, fmt.Sprintf("the game went from %s to %s without a step", before.Status, after.Status))
+	} else if before.Status != "paused" && after.Status == "paused" && !sent.Pause {
+		faults = append(faults, "the game paused without being asked to")
 	}
 	if !slices.Equal(before.Snake, after.Snake) || before.Direction != after.Direction || before.Death != after.Death {
 		faults = append(faults, fmt.Sprintf("the snake went from %v to %v without a step", before.Snake, after.Snake))

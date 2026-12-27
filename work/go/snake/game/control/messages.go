@@ -4,6 +4,7 @@ package control
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/Knatte18/lym-test/snake/game/rules"
@@ -150,7 +151,13 @@ func parseCommand(line []byte) (Command, error) {
 		Type      string `json:"type"`
 		Direction string `json:"direction"`
 	}
-	if err := json.Unmarshal(line, &message); err != nil {
+	err := json.Unmarshal(line, &message)
+	var shapeErr *json.UnmarshalTypeError
+	if errors.As(err, &shapeErr) {
+		// The text of this error names a Go type, which tells the client nothing.
+		return Command{}, errors.New("the message is not a JSON object of a known form")
+	}
+	if err != nil {
 		return Command{}, fmt.Errorf("the message is not a JSON object of a known form: %w", err)
 	}
 	switch message.Type {

@@ -58,6 +58,8 @@ type player struct {
 	stepsSinceTurn int
 	// newGameAsked is set from the request of a new game until that game is there.
 	newGameAsked bool
+	// pauseAsked is set from the request of a pause until the game is paused or replaced.
+	pauseAsked bool
 
 	timing judge.Timing
 	report report
@@ -183,6 +185,7 @@ func (p *player) takePictureOrPause() (isPausing bool, err error) {
 		return false, p.savePicture(atStep)
 	}
 	if _, isWanted := p.pictures[atPause]; isWanted {
+		p.pauseAsked = true
 		if err := p.game.Pause(); err != nil {
 			return false, p.explainLoss(err)
 		}
@@ -193,7 +196,7 @@ func (p *player) takePictureOrPause() (isPausing bool, err error) {
 
 // startNewGame replaces an ended game and returns once the new one waits.
 func (p *player) startNewGame() error {
-	p.newGameAsked, p.sentTurn = true, ""
+	p.newGameAsked, p.pauseAsked, p.sentTurn = true, false, ""
 	if err := p.game.NewGame(); err != nil {
 		return p.explainLoss(err)
 	}
@@ -227,7 +230,11 @@ func (p *player) next() error {
 		return p.explainLoss(err)
 	}
 	p.now, p.receivedAt = state, time.Now()
-	faults := append(judge.Pair(before, state), p.timing.Observe(before, state, p.receivedAt)...)
+	faults := judge.Pair(before, state, judge.Sent{Pause: p.pauseAsked})
+	if state.Status == "paused" || state.Status == "waiting" {
+		p.pauseAsked = false
+	}
+	faults = append(faults, p.timing.Observe(before, state, p.receivedAt)...)
 	p.report.addFaults(state, append(faults, p.checkObedience(before)...))
 	if !judge.CanBePlayedOn(state) {
 		return errUnplayable

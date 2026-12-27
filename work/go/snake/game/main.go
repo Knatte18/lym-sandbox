@@ -119,7 +119,8 @@ func run(given options, usageErr error) error {
 		defer window.control.Close()
 	}
 
-	width, height := windowSize(window.settings)
+	screenWidth, screenHeight := screenSize()
+	width, height := windowSize(window.settings, screenWidth, screenHeight)
 	window.startNewGame()
 	windowErr := openWindow(window, width, height)
 	var pictureErr error
@@ -184,10 +185,21 @@ func openFiles(given options, standardScores string) (*scores.File, *control.Ser
 	return file, server, "", err
 }
 
+// screenSize returns the width and height of the screen a new window opens on, in device-independent pixels.
+// Both are 0 when there is no screen.
+func screenSize() (width, height int) {
+	screen := ebiten.Monitor()
+	if screen == nil {
+		return 0, 0
+	}
+	return screen.Size()
+}
+
 // openWindow shows a window that game runs, and returns once it has closed.
 // The game ends itself when the player closes the window. A process can open only one window.
 func openWindow(game ebiten.Game, width, height int) error {
 	ebiten.SetWindowTitle("Snake")
+	ebiten.SetWindowIcon(windowIcons())
 	ebiten.SetWindowSize(width, height)
 	ebiten.SetWindowSizeLimits(minWindowWidth, minWindowHeight, -1, -1)
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)

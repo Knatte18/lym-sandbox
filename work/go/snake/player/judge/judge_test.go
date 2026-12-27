@@ -12,7 +12,10 @@ import (
 	"github.com/Knatte18/lym-test/snake/player/judge"
 )
 
-type state = gameclient.State
+type (
+	state = gameclient.State
+	sent  = judge.Sent
+)
 
 // cells returns the cells that text names as pairs of digits, x before y.
 func cells(text string) []gameclient.Cell {
@@ -73,141 +76,142 @@ func TestPairFindsAFaultForEachBrokenRule(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name string
-		// change makes the pair of running and moved the one to judge.
-		change func(before, after *state)
+		// change makes the pair of running and moved the one to judge, and sets what the player has sent if anything.
+		change func(before, after *state, sent *sent)
 		// want is part of the only fault, and is empty for a pair without one.
 		want string
 	}{
-		{"Move", func(_, _ *state) {}, ""},
-		{"WaitingTurnIsMade", func(b, a *state) {
+		{"Move", func(_, _ *state, _ *sent) {}, ""},
+		{"WaitingTurnIsMade", func(b, a *state, _ *sent) {
 			b.Turns, a.Turns, a.Direction = []string{"up", "left"}, []string{"left"}, "up"
 			place(a, "21 22 12", "00")
 		}, ""},
-		{"Meal", func(b, a *state) {
+		{"Meal", func(b, a *state, _ *sent) {
 			place(b, "22 12 02", "32")
 			place(a, "32 22 12 02", "44")
 			a.Score, a.Speed = 1, 8.75
 		}, ""},
-		{"NewHighScoreAtTopSpeed", func(b, a *state) {
+		{"NewHighScoreAtTopSpeed", func(b, a *state, _ *sent) {
 			place(b, "22 12 02 01 11 21 31", "32")
 			place(a, "32 22 12 02 01 11 21 31", "44")
 			b.Score, b.Speed, a.Score, a.Speed, a.HighScore = 4, 9, 5, 9, 5
 		}, ""},
-		{"StepIntoTheCellTheTailLeaves", func(b, a *state) {
+		{"StepIntoTheCellTheTailLeaves", func(b, a *state, _ *sent) {
 			place(b, "22 21 31 32", "00")
 			place(a, "32 22 21 31", "00")
 			b.Score, b.Speed, a.Score, a.Speed = 1, 8.75, 1, 8.75
 		}, ""},
-		{"Win", func(b, a *state) {
+		{"Win", func(b, a *state, _ *sent) {
 			place(b, full(), "00")
 			place(a, "00 "+full(), "")
 			b.Direction, a.Direction, a.Status = "left", "left", "won"
 			b.Score, b.Speed, b.HighScore, a.Score, a.Speed, a.HighScore = 21, 9, 21, 22, 9, 22
 		}, ""},
-		{"DeathByWall", func(b, a *state) {
+		{"DeathByWall", func(b, a *state, _ *sent) {
 			place(b, "42 32 22", "00")
 			place(a, "42 32 22", "00")
 			a.Status, a.Death = "over", "wall"
 		}, ""},
-		{"DeathByBody", func(b, a *state) {
+		{"DeathByBody", func(b, a *state, _ *sent) {
 			place(b, "22 21 31 32 33", "00")
 			place(a, "22 21 31 32 33", "00")
 			b.Score, b.Speed, a.Score, a.Speed = 2, 9, 2, 9
 			a.Status, a.Death = "over", "body"
 		}, ""},
-		{"Pause", func(b, a *state) { *a = *b; a.Status = "paused" }, ""},
-		{"NewGame", func(b, a *state) {
+		{"Pause", func(b, a *state, s *sent) { *a = *b; a.Status, s.Pause = "paused", true }, ""},
+		{"NewGame", func(b, a *state, _ *sent) {
 			b.Status, b.Death = "over", "wall"
 			a.Status, a.Step = "waiting", 0
 		}, ""},
 
-		{"WrongCell", func(_, a *state) { place(a, "21 22 12", "00") }, "took the snake from"},
-		{"NoGrowth", func(b, _ *state) { place(b, "22 12 02", "32") }, "took the snake from"},
-		{"GrowthWithoutFood", func(_, a *state) {
+		{"WrongCell", func(_, a *state, _ *sent) { place(a, "21 22 12", "00") }, "took the snake from"},
+		{"NoGrowth", func(b, _ *state, _ *sent) { place(b, "22 12 02", "32") }, "took the snake from"},
+		{"GrowthWithoutFood", func(_, a *state, _ *sent) {
 			place(a, "32 22 12 02", "00")
 			a.Score, a.Speed = 1, 8.75
 		}, "took the snake from"},
-		{"FoodMoves", func(_, a *state) { place(a, "32 22 12", "44") }, "without being eaten"},
-		{"FoodIsMissing", func(_, a *state) { place(a, "32 22 12", "") }, "0 pieces of food"},
-		{"TwoPiecesOfFood", func(_, a *state) { place(a, "32 22 12", "00 44") }, "2 pieces of food"},
-		{"BoardDisagreesWithTheSnake", func(_, a *state) { a.Board[3][3] = "body" }, "the board has \"body\""},
-		{"BoardOfAnotherSize", func(_, a *state) { a.Board = a.Board[1:] }, "5 cells wide"},
-		{"BrokenSnake", func(_, a *state) { place(a, "32 22 11", "00") }, "is broken"},
-		{"ScoreDisagreesWithTheLength", func(b, a *state) {
+		{"FoodMoves", func(_, a *state, _ *sent) { place(a, "32 22 12", "44") }, "without being eaten"},
+		{"FoodIsMissing", func(_, a *state, _ *sent) { place(a, "32 22 12", "") }, "0 pieces of food"},
+		{"TwoPiecesOfFood", func(_, a *state, _ *sent) { place(a, "32 22 12", "00 44") }, "2 pieces of food"},
+		{"BoardDisagreesWithTheSnake", func(_, a *state, _ *sent) { a.Board[3][3] = "body" }, "the board has \"body\""},
+		{"BoardOfAnotherSize", func(_, a *state, _ *sent) { a.Board = a.Board[1:] }, "5 cells wide"},
+		{"BrokenSnake", func(_, a *state, _ *sent) { place(a, "32 22 11", "00") }, "is broken"},
+		{"ScoreDisagreesWithTheLength", func(b, a *state, _ *sent) {
 			b.Config.SpeedGrowth, a.Config.SpeedGrowth = 0, 0
 			a.Score = 1
 		}, "the score is 1"},
-		{"SpeedDoesNotGrow", func(b, a *state) {
+		{"SpeedDoesNotGrow", func(b, a *state, _ *sent) {
 			place(b, "22 12 02", "32")
 			place(a, "32 22 12 02", "44")
 			a.Score = 1
 		}, "the speed is 8 at score 1"},
-		{"SpeedAboveTheTop", func(b, a *state) {
+		{"SpeedAboveTheTop", func(b, a *state, _ *sent) {
 			place(b, "22 21 31 32 33", "00")
 			place(a, "12 22 21 31 32", "00")
 			b.Direction, a.Direction = "left", "left"
 			b.Score, b.Speed, a.Score, a.Speed = 2, 9, 2, 9.5
 		}, "the speed is 9.5"},
-		{"HighScoreIsRaisedTooFar", func(b, a *state) {
+		{"HighScoreIsRaisedTooFar", func(b, a *state, _ *sent) {
 			place(b, "22 12 02", "32")
 			place(a, "32 22 12 02", "44")
 			b.HighScore, a.HighScore, a.Score, a.Speed = 0, 2, 1, 8.75
 		}, "the high score is 2; want 1"},
-		{"DeathOnAFreeCell", func(b, a *state) {
+		{"DeathOnAFreeCell", func(b, a *state, _ *sent) {
 			*a = *b
 			a.Step, a.Status, a.Death = 8, "over", "wall"
 		}, "cause of death \"wall\"; want \"\""},
-		{"WrongCauseOfDeath", func(b, a *state) {
+		{"WrongCauseOfDeath", func(b, a *state, _ *sent) {
 			place(b, "42 32 22", "00")
 			place(a, "42 32 22", "00")
 			a.Status, a.Death = "over", "body"
 		}, "cause of death \"body\"; want \"wall\""},
-		{"DeadSnakeMoves", func(b, a *state) {
+		{"DeadSnakeMoves", func(b, a *state, _ *sent) {
 			place(b, "42 32 22", "00")
 			place(a, "41 42 32", "00")
 			a.Status, a.Death = "over", "wall"
 		}, "the dead snake lies at"},
-		{"WaitingTurnIsNotMade", func(b, _ *state) { b.Turns = []string{"up"} }, "want the waiting turn up"},
-		{"WaitingTurnIsLost", func(b, a *state) {
+		{"WaitingTurnIsNotMade", func(b, _ *state, _ *sent) { b.Turns = []string{"up"} }, "want the waiting turn up"},
+		{"WaitingTurnIsLost", func(b, a *state, _ *sent) {
 			b.Turns, a.Direction = []string{"up", "left"}, "up"
 			place(a, "21 22 12", "00")
 		}, "want [left] first"},
-		{"TurnStraightBackWaits", func(_, a *state) { a.Turns = []string{"left"} }, "the turn \"left\" waits"},
-		{"StepWhilePaused", func(b, _ *state) { b.Status = "paused" }, "a game that was paused"},
-		{"MoveWithoutAStep", func(_, a *state) { a.Step = 7 }, "without a step"},
-		{"SkippedStep", func(_, a *state) { a.Step = 9 }, "from 7 to 9"},
-		{"ConfigChanges", func(_, a *state) { a.Config.TopSpeed = 10 }, "the config changed"},
-		{"NewGameLosesTheHighScore", func(b, a *state) {
+		{"TurnStraightBackWaits", func(_, a *state, _ *sent) { a.Turns = []string{"left"} }, "the turn \"left\" waits"},
+		{"StepWhilePaused", func(b, _ *state, _ *sent) { b.Status = "paused" }, "a game that was paused"},
+		{"MoveWithoutAStep", func(_, a *state, _ *sent) { a.Step = 7 }, "without a step"},
+		{"SkippedStep", func(_, a *state, _ *sent) { a.Step = 9 }, "from 7 to 9"},
+		{"ConfigChanges", func(_, a *state, _ *sent) { a.Config.TopSpeed = 10 }, "the config changed"},
+		{"NewGameLosesTheHighScore", func(b, a *state, _ *sent) {
 			b.Status, b.Death = "over", "wall"
 			a.Status, a.Step, a.HighScore = "waiting", 0, 0
 		}, "with a new game"},
-		{"NewGameKeepsTheSteps", func(b, a *state) {
+		{"NewGameKeepsTheSteps", func(b, a *state, _ *sent) {
 			b.Status, b.Death = "over", "wall"
 			a.Status = "waiting"
 		}, "a new game is at step 8"},
-		{"TurnStraightBack", func(_, a *state) {
+		{"TurnStraightBack", func(_, a *state, _ *sent) {
 			place(a, "22 12 02", "00")
 			a.Direction, a.Status, a.Death = "left", "over", "body"
 		}, "straight back from right"},
-		{"StatusChangesWithoutAStep", func(b, a *state) {
+		{"StatusChangesWithoutAStep", func(b, a *state, _ *sent) {
 			b.Status = "waiting"
 			*a = *b
 			a.Status = "paused"
 		}, "from waiting to paused without a step"},
-		{"HighScoreChangesWithoutAStep", func(b, a *state) { *a = *b; a.HighScore = 5 },
+		{"PauseThatWasNotSent", func(b, a *state, _ *sent) { *a = *b; a.Status = "paused" }, "without being asked"},
+		{"HighScoreChangesWithoutAStep", func(b, a *state, _ *sent) { *a = *b; a.HighScore = 5 },
 			"the high score went from 4 to 5 without a step"},
-		{"HighScoreBelowTheScore", func(b, a *state) {
+		{"HighScoreBelowTheScore", func(b, a *state, _ *sent) {
 			place(b, "22 12 02 01", "00")
 			b.Score, b.Speed, b.HighScore = 1, 8.75, 0
 			*a = *b
 		}, "the high score is 0 at score 1"},
-		{"ThreeTurnsWait", func(_, a *state) { a.Turns = []string{"up", "left", "down"} }, "at most 2 may"},
-		{"CauseOfDeathWhileRunning", func(b, a *state) { b.Death = "wall"; *a = *b }, "with the cause of death"},
-		{"WonWithRoomLeft", func(b, a *state) { b.Status = "won"; *a = *b },
+		{"ThreeTurnsWait", func(_, a *state, _ *sent) { a.Turns = []string{"up", "left", "down"} }, "at most 2 may"},
+		{"CauseOfDeathWhileRunning", func(b, a *state, _ *sent) { b.Death = "wall"; *a = *b }, "with the cause of death"},
+		{"WonWithRoomLeft", func(b, a *state, _ *sent) { b.Status = "won"; *a = *b },
 			"the game is won with a snake of 3 cells"},
-		{"SnakeCoversACellTwice", func(_, a *state) { a.Snake = cells("32 22 32") }, "twice"},
-		{"SnakeOffTheBoard", func(_, a *state) { a.Snake[0].X = 5 }, "off the board"},
-		{"NewGameIsNotStraight", func(b, a *state) {
+		{"SnakeCoversACellTwice", func(_, a *state, _ *sent) { a.Snake = cells("32 22 32") }, "twice"},
+		{"SnakeOffTheBoard", func(_, a *state, _ *sent) { a.Snake[0].X = 5 }, "off the board"},
+		{"NewGameIsNotStraight", func(b, a *state, _ *sent) {
 			b.Status, b.Death = "over", "wall"
 			a.Status, a.Step = "waiting", 0
 			place(a, "32 22 21", "00")
@@ -217,8 +221,9 @@ func TestPairFindsAFaultForEachBrokenRule(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			before, after := running(), moved()
-			tt.change(&before, &after)
-			faults := judge.Pair(before, after)
+			var asked sent
+			tt.change(&before, &after, &asked)
+			faults := judge.Pair(before, after, asked)
 			if tt.want == "" && len(faults) > 0 {
 				t.Errorf("faults = %q; want none", faults)
 			}

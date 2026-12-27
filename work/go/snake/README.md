@@ -80,6 +80,7 @@ The game reads two files in `snake/` when it starts:
 | `speed_growth` | Steps per second added for each piece of food | 0 or more | 0.2 |
 
 A key that neither file sets has its default.
+The window opens larger for a large board, as far as the screen has room for it.
 For a larger board and a slower start, write this in `config.local.toml`:
 
 ```toml

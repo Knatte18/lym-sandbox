@@ -100,7 +100,7 @@ func expect(t *testing.T, lines *bufio.Reader, want string) {
 	}
 }
 
-// expectError reads one line and checks that it is the error reply to message.
+// expectError reads one line and checks that it is the error reply to message, and that it names no Go type.
 func expectError(t *testing.T, lines *bufio.Reader, message string) {
 	t.Helper()
 	var reply struct{ Type, Error string }
@@ -108,8 +108,8 @@ func expectError(t *testing.T, lines *bufio.Reader, message string) {
 	if err := errors.Join(err, json.Unmarshal(line, &reply)); err != nil {
 		t.Fatal(err)
 	}
-	if reply.Type != "error" || reply.Error == "" {
-		t.Errorf("reply to %.40q = %s; want an error", message, line)
+	if reply.Type != "error" || reply.Error == "" || strings.Contains(reply.Error, "Go ") {
+		t.Errorf("reply to %.40q = %s; want an error without a Go type", message, line)
 	}
 }
 
@@ -188,7 +188,8 @@ func TestClientReadsAndSteersTheGame(t *testing.T) {
 		"config": {"width": 6, "height": 5, "start_speed": 8, "top_speed": 16, "speed_growth": 0.5},
 		"speed": 8, "score": 0, "high_score": 9, "frames_per_second": 58}`)
 
-	unreadable := []string{"up", "", `{"type": "turn"}`, `{"type": "jump"}`, `{"type": "pause"} {}`, strings.Repeat("x", 100_000)}
+	unreadable := []string{"up", "", "[]", `{"type": 5}`, `{"type": "turn"}`, `{"type": "jump"}`, `{"type": "pause"} {}`,
+		strings.Repeat("x", 100_000)}
 	// The second batch gets far more replies than may wait in a queue, before any of them is read.
 	for _, batch := range [][]string{unreadable, slices.Repeat([]string{"up"}, 500)} {
 		send(t, conn, batch...)
