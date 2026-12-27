@@ -19,6 +19,13 @@ public static class LengthConverter
         length * MetresPerUnit[fromUnit] / MetresPerUnit[toUnit];
 
     /// <summary>
+    /// Returns lengths given in one unit as numbers of another unit, in the order they were given.
+    /// Both symbols must stand in the shared unit file.
+    /// </summary>
+    public static IReadOnlyList<double> ConvertAll(IReadOnlyList<double> lengths, string fromUnit, string toUnit) =>
+        [.. lengths.Select(length => Convert(length, fromUnit, toUnit))];
+
+    /// <summary>
     /// Returns how many metres each unit of the shared unit file is, by the unit's symbol.
     /// </summary>
     private static Dictionary<string, double> LoadMetresPerUnit()

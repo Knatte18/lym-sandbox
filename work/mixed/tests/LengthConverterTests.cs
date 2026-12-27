@@ -12,4 +12,12 @@ public class LengthConverterTests
     {
         Assert.That(LengthConverter.Convert(length, fromUnit, toUnit), Is.EqualTo(expected).Within(1e-9));
     }
+
+    [Test]
+    public void ConvertsListInTheOrderGiven()
+    {
+        double[] expected = [3000, 500, 2000];
+
+        Assert.That(LengthConverter.ConvertAll([3, 0.5, 2], "km", "m"), Is.EqualTo(expected).Within(1e-9));
+    }
 }
