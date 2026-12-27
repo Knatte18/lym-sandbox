@@ -1,0 +1,9 @@
+[package]
+name = "tally"
+version = "0.1.0"
+edition = "2024"
+description = "Small word-counting functions for plain text."
+publish = false
+
+[dependencies]
+unicode-segmentation = "1.12"

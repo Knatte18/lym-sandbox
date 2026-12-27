@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\data\metres_per_unit.json" LogicalName="metres_per_unit.json" />
+  </ItemGroup>
+</Project>
