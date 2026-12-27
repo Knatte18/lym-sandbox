@@ -1,0 +1,25 @@
+# === lym-managed ===
+.lym/
+# === end lym-managed ===
+
+# .NET
+bin/
+obj/
+*.user
+.vs/
+TestResults/
+.baseline/
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+
+# TypeScript
+node_modules/
+dist/
+coverage/
+.vitest/
+
+# Rust
+target/

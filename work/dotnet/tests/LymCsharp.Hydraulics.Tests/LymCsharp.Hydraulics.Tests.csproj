@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="NUnit.Framework" />
+    <ProjectReference Include="..\..\src\LymCsharp.Units\LymCsharp.Units.csproj" />
+    <ProjectReference Include="..\..\src\LymCsharp.Hydraulics\LymCsharp.Hydraulics.csproj" />
+    <ProjectReference Include="..\..\src\LymCsharp.Reporting\LymCsharp.Reporting.csproj" />
+  </ItemGroup>
+</Project>

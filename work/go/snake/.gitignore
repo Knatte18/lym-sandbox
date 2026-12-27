@@ -1,0 +1,6 @@
+# Built programs.
+/bin/
+# The player's own config values.
+/config.local.toml
+# The high scores, their temporary files and unreadable score files that were renamed.
+/scores.json*

@@ -1,0 +1,13 @@
+# The board size and the speeds of Snake, read when the game starts.
+# Your own values go in config.local.toml beside this file, which git ignores.
+
+# Cells, each a whole number from 5 to 100.
+width = 20
+height = 20
+
+# Steps per second, each from 1 to 30, with the top speed no lower than the start speed.
+start_speed = 8
+top_speed = 16
+
+# Steps per second added for each piece of food, 0 or more.
+speed_growth = 0.2
