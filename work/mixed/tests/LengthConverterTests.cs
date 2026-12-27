@@ -7,6 +7,7 @@ public class LengthConverterTests
     [TestCase(2500, "mm", "m", 2.5)]
     [TestCase(3, "km", "m", 3000)]
     [TestCase(12, "in", "ft", 1)]
+    [TestCase(1, "yd", "m", 0.9144)]
     [TestCase(1, "mi", "ft", 5280)]
     public void ConvertsBetweenUnitsOfTheSharedFile(double length, string fromUnit, string toUnit, double expected)
     {

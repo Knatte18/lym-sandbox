@@ -9,6 +9,7 @@ from lengths import convert, convert_all
     (2500, "mm", "m", 2.5),
     (3, "km", "m", 3000),
     (12, "in", "ft", 1),
+    (1, "yd", "m", 0.9144),
     (1, "mi", "ft", 5280),
 ])
 def test_converts_between_units_of_the_shared_file(length, from_unit, to_unit, expected):
