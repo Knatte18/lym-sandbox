@@ -2,7 +2,7 @@
 
 import pytest
 
-from lengths import convert
+from lengths import convert, convert_all
 
 
 @pytest.mark.parametrize("length, from_unit, to_unit, expected", [
@@ -13,3 +13,7 @@ from lengths import convert
 ])
 def test_converts_between_units_of_the_shared_file(length, from_unit, to_unit, expected):
     assert convert(length, from_unit, to_unit) == pytest.approx(expected)
+
+
+def test_converts_a_list_of_lengths_in_the_same_order():
+    assert convert_all([24, 6, 12], "in", "ft") == pytest.approx([2, 0.5, 1])

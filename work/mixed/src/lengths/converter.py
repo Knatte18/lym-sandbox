@@ -13,3 +13,11 @@ def convert(length: float, from_unit: str, to_unit: str) -> float:
     Both symbols must stand in the shared unit file.
     """
     return length * _METRES_PER_UNIT[from_unit] / _METRES_PER_UNIT[to_unit]
+
+
+def convert_all(lengths: list[float], from_unit: str, to_unit: str) -> list[float]:
+    """
+    Returns lengths given in one unit as numbers of another unit, in the same order.
+    Both symbols must stand in the shared unit file.
+    """
+    return [convert(length, from_unit, to_unit) for length in lengths]

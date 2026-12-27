@@ -68,7 +68,17 @@ func TestRun(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			programs, temporary := t.TempDir(), t.TempDir()
+			programs := t.TempDir()
+			// D-Bus refuses a socket whose path is too long, and t.TempDir puts the test's name in the path.
+			temporary, err := os.MkdirTemp("", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.RemoveAll(temporary); err != nil {
+					t.Error(err)
+				}
+			})
 			if err := os.WriteFile(filepath.Join(programs, "kwin_wayland"), []byte(tt.kwin), 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -80,7 +90,7 @@ func TestRun(t *testing.T) {
 			command.Env = append(os.Environ(), "OUTPUT="+output, "BARE="+bare, "DISPLAY=:0", "XDG_DATA_HOME=/my/data",
 				"SNAKE_FRAME=/my/frame.png")
 
-			err := hiddenscreen.Run(context.Background(), command, tt.limit, 300*time.Millisecond)
+			err = hiddenscreen.Run(context.Background(), command, tt.limit, 300*time.Millisecond)
 
 			if !tt.wantErr(err) {
 				t.Errorf("Run = %v", err)
