@@ -1,5 +1,7 @@
 // ProgramRun.cs runs the roster program's command line in a test and writes the roster files it reads.
 
+using System.Diagnostics;
+
 namespace LymCsharp.Roster.Tests;
 
 /// <summary>
@@ -16,6 +18,17 @@ internal sealed record ProgramRun(int ExitCode, string Output, string Error)
         var error = new StringWriter { NewLine = "\n" };
         var exitCode = RosterCommand.Run(args, output, error);
         return new ProgramRun(exitCode, output.ToString(), error.ToString());
+    }
+
+    /// <summary>
+    /// Runs the program with the given arguments in a process of its own, and returns its exit code.
+    /// </summary>
+    public static int ExitCodeOfNewProcess(params string[] args)
+    {
+        var program = ShippedFile($"{typeof(RosterCommand).Assembly.GetName().Name}.dll");
+        using var process = Process.Start("dotnet", [program, .. args]);
+        process.WaitForExit();
+        return process.ExitCode;
     }
 
     /// <summary>

@@ -14,20 +14,48 @@ public sealed record PersonScore(
     FairShare AllShifts,
     IReadOnlyList<int> SingleDays)
 {
-    /// <summary>
-    /// The points for worked days off: 10 for the first, 20 for the second, and so on.
-    /// </summary>
-    public long DayOffPoints => 10L * WorkedDaysOff.Count * (WorkedDaysOff.Count + 1) / 2;
+    public long DayOffPoints => WishPoints.ForDaysOff(WorkedDaysOff.Count);
 
-    public long NightPoints => 5 * Nights.WholeDistance;
+    public long NightPoints => WishPoints.ForNights(Nights);
 
-    public long WeekendPoints => 4 * WeekendShifts.WholeDistance;
+    public long WeekendPoints => WishPoints.ForWeekendShifts(WeekendShifts);
 
-    public long ShiftPoints => 4 * AllShifts.WholeDistance;
+    public long ShiftPoints => WishPoints.ForAllShifts(AllShifts);
 
-    public long SingleDayPoints => 2L * SingleDays.Count;
+    public long SingleDayPoints => WishPoints.ForSingleDays(SingleDays.Count);
 
     public long Points => DayOffPoints + NightPoints + WeekendPoints + ShiftPoints + SingleDayPoints;
+}
+
+/// <summary>
+/// The points each kind of missed wish costs one person.
+/// </summary>
+internal static class WishPoints
+{
+    /// <summary>
+    /// Returns the points for a number of worked days off: 10 for the first, 20 for the second, and so on.
+    /// </summary>
+    public static long ForDaysOff(int worked) => 10L * worked * (worked + 1) / 2;
+
+    /// <summary>
+    /// Returns the points for a person's nights beside their share.
+    /// </summary>
+    public static long ForNights(FairShare nights) => 5 * nights.WholeDistance;
+
+    /// <summary>
+    /// Returns the points for a person's weekend shifts beside their share.
+    /// </summary>
+    public static long ForWeekendShifts(FairShare weekendShifts) => 4 * weekendShifts.WholeDistance;
+
+    /// <summary>
+    /// Returns the points for all of a person's shifts beside their share.
+    /// </summary>
+    public static long ForAllShifts(FairShare allShifts) => 4 * allShifts.WholeDistance;
+
+    /// <summary>
+    /// Returns the points for a number of single days.
+    /// </summary>
+    public static long ForSingleDays(int singleDays) => 2L * singleDays;
 }
 
 /// <summary>

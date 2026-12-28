@@ -14,8 +14,15 @@ import (
 	"time"
 )
 
-// stopTimeout is how long a killed process may take to be gone.
-const stopTimeout = 5 * time.Second
+const (
+	// stopTimeout is how long a killed process may take to be gone.
+	stopTimeout = 5 * time.Second
+
+	// environmentReads is how many times a process that shows no environment is read.
+	environmentReads = 5
+	// environmentPause is the time between two such reads.
+	environmentPause = 5 * time.Millisecond
+)
 
 // processStat is what the kernel says about one process.
 type processStat struct {
@@ -122,12 +129,23 @@ func processIDs(name string) []int {
 // processesWith returns the processes that were started with every one of entries in their environment.
 func processesWith(entries ...string) []int {
 	var found []int
-	for _, pid := range processIDs("environ") {
-		// A process that has ended has no environment, and another user's cannot be read.
-		content, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
-		if err == nil && hasEntries(content, entries) {
-			found = append(found, pid)
+	unread := processIDs("environ")
+	for read := range environmentReads {
+		if read > 0 {
+			time.Sleep(environmentPause)
 		}
+		var silent []int
+		for _, pid := range unread {
+			// For a moment during an exec, the kernel shows a running process's environment as empty or refuses the read.
+			// It always does so for a process that has ended, and for another user's, so the reads are limited.
+			content, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
+			if err != nil || len(content) == 0 {
+				silent = append(silent, pid)
+			} else if hasEntries(content, entries) {
+				found = append(found, pid)
+			}
+		}
+		unread = silent
 	}
 	return found
 }

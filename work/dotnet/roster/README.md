@@ -7,10 +7,10 @@ It needs the .NET 10 SDK.
 
 Run every command below in the folder that holds `dotnet/`.
 
-## Make a roster
+## Plan a roster
 
 ```sh
-dotnet run -c Release --project dotnet/roster/src/LymCsharp.Roster -- simple dotnet/roster/cases/calm.json dotnet/roster/out/calm.json
+dotnet run -c Release --project dotnet/roster/src/LymCsharp.Roster -- plan dotnet/roster/cases/calm.json dotnet/roster/out/calm.json
 ```
 
 The first file is the case: the people, what each shift needs, and what people wish for.
@@ -36,6 +36,47 @@ Below the table stand each person's nights, weekend shifts and shifts in all, ea
 then the points, the broken holiday days and each missed wish.
 Days are written as week and weekday, such as `W2-Wed` for Wednesday of week 2.
 
+To plan for your own people, write a case file as described under [Case files](#case-files),
+and give its path in place of `dotnet/roster/cases/calm.json`.
+
+## How the planner works
+
+`plan` first counts who can work each day, which is everyone not on fixed absence.
+When a shift needs more people than that, or more people with a skill,
+or when a day's shifts together need more people, no roster is possible:
+it names what cannot be filled, with both numbers, and saves nothing.
+
+Then it searches.
+It starts from a roster filled at random, swaps days between two people a great many times,
+and keeps the best roster it has seen.
+Of two rosters that keep every hard rule, the better one is decided by the first of these that differs:
+
+1. fewer broken holiday days;
+2. broken holiday days spread over more people;
+3. fewer points;
+4. each person's shifts spread more evenly over the weeks, with fewer changes of shift from one working day to the next.
+
+The search always does the same amount of work with the same random numbers, so the same case gives the same roster.
+It cannot prove that its roster is the best one.
+When it breaks a holiday day, it says that this is the fewest it found, not that fewer is impossible.
+When it finds no roster, one may still exist, and it names the shift that was hardest to fill.
+
+## Compare the planner with the simple method
+
+```sh
+dotnet run -c Release --project dotnet/roster/src/LymCsharp.Roster -- compare dotnet/roster/cases
+```
+
+This makes a roster with `plan` and with [the simple method](#the-simple-method)
+for each case that `reference.json` in that folder lists, and saves none of them.
+It prints one line per case and one for their sum: the points of both methods,
+the planned points as a percentage of the simple method's, the broken holiday days of the planned roster,
+the seconds it took to plan, and whether the planned roster keeps every hard rule.
+Below them it says whether the planned points are within 50 % and 5 % of the simple method's.
+It also names each case in which the planned roster has more points than the simple method's.
+When a listed case was not compared by both methods, it says how many were, and judges none of these.
+A missed percentage does not change the exit code.
+
 ## Check a roster
 
 ```sh
@@ -49,9 +90,9 @@ You can change the saved file by hand and check it again.
 
 | Code | Meaning |
 | --- | --- |
-| 0 | The roster keeps every hard rule |
-| 1 | No roster was found, or the roster breaks a hard rule |
-| 2 | The command line, a case or a roster cannot be read, or the roster cannot be saved |
+| 0 | The roster keeps every hard rule; for `compare`, all of them do |
+| 1 | No roster was found, or the roster breaks a hard rule; for `compare` also when a listed case has no file, or the simple method's points differ from `reference.json` |
+| 2 | The command line, a case, a roster or `reference.json` cannot be read, or the roster cannot be saved |
 
 ## What the words mean
 
@@ -93,7 +134,7 @@ A share is seldom a whole number, so only whole shifts away from it cost points:
 
 ## The simple method
 
-`simple` works as a careful person does with pen and paper.
+`simple` takes the same two files as `plan`, but works as a careful person does with pen and paper.
 It takes the days in order, and the day, evening and night shift within each day,
 and fills one place at a time, those that need a skill first.
 Each place goes to someone the hard rules allow, chosen by the first of these that decides:
@@ -129,7 +170,7 @@ A case is a JSON file that covers one to four whole weeks from a Monday:
 }
 ```
 
-The example only shows the format: two people are too few for these shifts, so `simple` stops on it.
+The example only shows the format: two people are too few for these shifts, so no roster is possible.
 
 - A line in `needs` says how many people a shift needs on some days, and how many of them need a skill.
   A later line replaces an earlier one for its days and shift, and a shift that no line names needs nobody.

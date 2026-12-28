@@ -7,7 +7,10 @@ namespace LymCsharp.Roster;
 /// </summary>
 public static class HardRules
 {
-    private const int MostDaysInARow = 5;
+    /// <summary>
+    /// The most days in a row a person may work.
+    /// </summary>
+    public const int MostDaysInARow = 5;
 
     /// <summary>
     /// Returns one sentence for each place where a roster breaks a hard rule, naming the rule and where it is broken.

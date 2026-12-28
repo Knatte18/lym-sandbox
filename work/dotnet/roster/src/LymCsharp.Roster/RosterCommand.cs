@@ -8,12 +8,13 @@ namespace LymCsharp.Roster;
 public static class RosterCommand
 {
     /// <summary>
-    /// The exit code for a roster that keeps every hard rule.
+    /// The exit code for a roster that keeps every hard rule, and for a comparison in which all of them do.
     /// </summary>
     public const int Kept = 0;
 
     /// <summary>
-    /// The exit code when no roster was found, or when a roster breaks a hard rule.
+    /// The exit code when no roster was found, when a roster breaks a hard rule,
+    /// or when a comparison lacks a case or gives other points than its reference file.
     /// </summary>
     public const int NotKept = 1;
 
@@ -25,8 +26,10 @@ public static class RosterCommand
     private const string Usage =
         """
         usage:
+          plan <case file> <roster file>     search for a good roster, and save it to the roster file
           simple <case file> <roster file>   make a roster with the simple method, and save it to the roster file
           check <case file> <roster file>    check a saved roster against its case
+          compare <directory of cases>       compare plan with simple on the cases that reference.json lists
         """;
 
     /// <summary>
@@ -39,10 +42,14 @@ public static class RosterCommand
         {
             switch (args)
             {
+                case ["plan", var casePath, var rosterPath]:
+                    return Plan(casePath, rosterPath, output, error);
                 case ["simple", var casePath, var rosterPath]:
                     return Simple(casePath, rosterPath, output, error);
                 case ["check", var casePath, var rosterPath]:
                     return Check(casePath, rosterPath, output);
+                case ["compare", var directory]:
+                    return Comparison.Run(directory, output, error) ? Kept : NotKept;
                 default:
                     error.WriteLine(Usage);
                     return BadInput;
@@ -56,18 +63,53 @@ public static class RosterCommand
     }
 
     /// <summary>
+    /// Searches for a good roster for the case in one file, saves it to the roster file, prints it
+    /// and returns the exit code.
+    /// When no roster is found, it prints why to the error writer and saves nothing.
+    /// </summary>
+    private static int Plan(string casePath, string rosterPath, TextWriter output, TextWriter error)
+    {
+        var rosterCase = ReadCaseToFill(casePath, rosterPath);
+        var shortages = StaffCount.FindShortages(rosterCase);
+        if (shortages.Count > 0)
+        {
+            foreach (var shortage in shortages)
+            {
+                error.WriteLine($"No roster is possible: {shortage}");
+            }
+
+            return NotKept;
+        }
+
+        var (roster, hardest) = RosterSearch.Find(rosterCase);
+        if (roster is null)
+        {
+            error.WriteLine(
+                "No roster was found, though one may exist. "
+                + $"The hardest to fill was the {hardest.Shift.LongName()} on {RosterDays.LongName(hardest.Day)}.");
+            return NotKept;
+        }
+
+        SaveAndPrint(rosterPath, rosterCase, roster, madeBy: "the planner", output);
+        var brokenHoliday = new RosterScore(rosterCase, roster).BrokenHolidayDays;
+        if (brokenHoliday > 0)
+        {
+            output.WriteLine();
+            output.WriteLine(
+                $"Broken holiday days: {brokenHoliday} is the fewest the search found. A roster with fewer may still exist.");
+        }
+
+        return Kept;
+    }
+
+    /// <summary>
     /// Makes a roster for the case in one file with the simple method, saves it to the roster file, prints it
     /// and returns the exit code.
     /// When no roster is found, it prints why to the error writer and saves nothing.
     /// </summary>
     private static int Simple(string casePath, string rosterPath, TextWriter output, TextWriter error)
     {
-        var rosterCase = CaseFile.Read(casePath);
-        if (rosterPath.Length > 0 && Path.GetFullPath(rosterPath) == Path.GetFullPath(casePath))
-        {
-            throw new RosterFileException(rosterPath, "this is the case file; name another file for the roster.");
-        }
-
+        var rosterCase = ReadCaseToFill(casePath, rosterPath);
         var (roster, stoppedAt) = SimpleMethod.Fill(rosterCase);
         if (stoppedAt is not null)
         {
@@ -82,10 +124,31 @@ public static class RosterCommand
             return NotKept;
         }
 
+        SaveAndPrint(rosterPath, rosterCase, roster, madeBy: "the simple method", output);
+        return Kept;
+    }
+
+    /// <summary>
+    /// Reads the case in one file, when a roster for it may be saved to the other.
+    /// </summary>
+    private static RosterCase ReadCaseToFill(string casePath, string rosterPath)
+    {
+        var rosterCase = CaseFile.Read(casePath);
+        return rosterPath.Length > 0 && Path.GetFullPath(rosterPath) == Path.GetFullPath(casePath)
+            ? throw new RosterFileException(rosterPath, "this is the case file; name another file for the roster.")
+            : rosterCase;
+    }
+
+    /// <summary>
+    /// Saves a roster that keeps every hard rule, and prints it with its shares, its points and its missed wishes.
+    /// </summary>
+    private static void SaveAndPrint(
+        string rosterPath, RosterCase rosterCase, DutyRoster roster, string madeBy, TextWriter output)
+    {
         RosterFile.Write(rosterPath, rosterCase, roster);
 
         var score = new RosterScore(rosterCase, roster);
-        output.WriteLine($"Roster for {rosterCase.Name}, made by the simple method");
+        output.WriteLine($"Roster for {rosterCase.Name}, made by {madeBy}");
         output.WriteLine();
         RosterReport.WriteTable(output, rosterCase, roster);
         output.WriteLine();
@@ -94,7 +157,6 @@ public static class RosterCommand
         RosterReport.WriteWishes(output, score);
         output.WriteLine();
         output.WriteLine($"Saved to {rosterPath}");
-        return Kept;
     }
 
     /// <summary>
