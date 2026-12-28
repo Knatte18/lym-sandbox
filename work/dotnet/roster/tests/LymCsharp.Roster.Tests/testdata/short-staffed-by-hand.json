@@ -1,0 +1,32 @@
+{
+  "days": [
+    {"day":"W1-Mon","D":["Anna"],"E":["Bjorn"],"N":["Clara"]},
+    {"day":"W1-Tue","D":["Anna"],"E":["Bjorn"],"N":["Clara"]},
+    {"day":"W1-Wed","D":["Anna"],"E":["Bjorn"],"N":["Clara"]},
+    {"day":"W1-Thu","D":["David"],"E":["Elin"],"N":["Grete"]},
+    {"day":"W1-Fri","D":["David"],"E":["Elin"],"N":["Grete"]},
+    {"day":"W1-Sat","D":["David"],"E":["Elin"],"N":["Grete"]},
+    {"day":"W1-Sun","D":["David"],"E":["Elin"],"N":["Grete"]},
+    {"day":"W2-Mon","D":["Frank"],"E":["Bjorn"],"N":["Clara"]},
+    {"day":"W2-Tue","D":["Anna"],"E":["Bjorn"],"N":["Clara","Hugo"]},
+    {"day":"W2-Wed","D":["Frank"],"E":["Bjorn"],"N":["Clara"]},
+    {"day":"W2-Thu","D":["Frank"],"E":["David"],"N":["Grete"]},
+    {"day":"W2-Fri","D":["Anna"],"E":["David"],"N":["Grete","Hugo"]},
+    {"day":"W2-Sat","D":["Frank"],"E":["David"],"N":["Grete"]},
+    {"day":"W2-Sun","D":["Frank"],"E":["David"],"N":["Grete"]},
+    {"day":"W3-Mon","D":["Anna"],"E":["Elin"],"N":["Clara"]},
+    {"day":"W3-Tue","D":["Anna"],"E":["Elin"],"N":["Clara"]},
+    {"day":"W3-Wed","D":["Anna"],"E":["Elin"],"N":["Clara"]},
+    {"day":"W3-Thu","D":["Bjorn"],"E":["Hugo"],"N":["Grete"]},
+    {"day":"W3-Fri","D":["Bjorn"],"E":["Hugo"],"N":["Grete"]},
+    {"day":"W3-Sat","D":["Bjorn"],"E":["Hugo"],"N":["Grete"]},
+    {"day":"W3-Sun","D":["Bjorn"],"E":["Hugo"],"N":["Grete"]},
+    {"day":"W4-Mon","D":["David"],"E":["Elin"],"N":["Clara"]},
+    {"day":"W4-Tue","D":["David"],"E":["Elin"],"N":["Clara"]},
+    {"day":"W4-Wed","D":["David"],"E":["Elin"],"N":["Clara"]},
+    {"day":"W4-Thu","D":["Frank"],"E":["Anna"],"N":["Grete"]},
+    {"day":"W4-Fri","D":["Frank"],"E":["Anna"],"N":["Grete"]},
+    {"day":"W4-Sat","D":["Frank"],"E":["Anna"],"N":["Grete"]},
+    {"day":"W4-Sun","D":["Frank"],"E":["Anna"],"N":["Grete"]}
+  ]
+}

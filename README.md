@@ -7,7 +7,8 @@ The hub's anchor is `work/`, below the repository's root, so that case is tried 
 Each language has its own folder there, and `work/mixed` holds two languages:
 
 - `work/go`: a small service in `services/api`, and the game Snake with its test player in `snake`, each a Go module.
-- `work/dotnet`: pipe flow calculations in C#, with unit conversion, reporting and a regression harness.
+- `work/dotnet`: pipe flow calculations in C#, with unit conversion, reporting and a regression harness,
+  and in `roster` a program that makes and checks staff rosters.
 - `work/python`: word counting, run with uv and pytest.
 - `work/typescript`: word counting, run with npm and vitest.
 - `work/rust`: word counting, a Cargo workspace with one crate.

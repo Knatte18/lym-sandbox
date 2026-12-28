@@ -1,0 +1,20 @@
+{
+  "name": "short-staffed",
+  "weeks": 4,
+  "needs": [
+    { "days": ["all"], "shift": "D", "people": 1, "skills": { "lead": 1 } },
+    { "days": ["all"], "shift": "E", "people": 1 },
+    { "days": ["all"], "shift": "N", "people": 1 },
+    { "days": ["W2-Tue", "W2-Fri"], "shift": "N", "people": 2 }
+  ],
+  "people": [
+    { "name": "Anna", "contract": 5, "skills": ["lead"] },
+    { "name": "Bjorn", "contract": 5, "skills": ["lead"], "holiday": ["W2-Tue", "W2-Fri"] },
+    { "name": "Clara", "contract": 5, "holiday": ["W2-Tue", "W2-Fri"] },
+    { "name": "David", "contract": 5, "skills": ["lead"], "holiday": ["W2-Tue", "W2-Fri"] },
+    { "name": "Elin", "contract": 5, "skills": ["lead"], "holiday": ["W2-Tue", "W2-Fri"] },
+    { "name": "Frank", "contract": 5, "skills": ["lead"], "holiday": ["W2-Tue", "W2-Fri"] },
+    { "name": "Grete", "contract": 5, "holiday": ["W2-Tue", "W2-Fri"] },
+    { "name": "Hugo", "contract": 5, "skills": ["lead"] }
+  ]
+}

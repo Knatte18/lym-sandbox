@@ -1,0 +1,20 @@
+{
+  "name": "impossible",
+  "weeks": 4,
+  "needs": [
+    { "days": ["all"], "shift": "D", "people": 1, "skills": { "lead": 1 } },
+    { "days": ["all"], "shift": "E", "people": 1 },
+    { "days": ["all"], "shift": "N", "people": 1 },
+    { "days": ["W2-Wed"], "shift": "N", "people": 3 }
+  ],
+  "people": [
+    { "name": "Anna", "contract": 5, "skills": ["lead"] },
+    { "name": "Bjorn", "contract": 5, "skills": ["lead"], "absent": ["W2-Wed"] },
+    { "name": "Clara", "contract": 5, "absent": ["W2-Wed"] },
+    { "name": "David", "contract": 5, "skills": ["lead"], "absent": ["W2-Wed"] },
+    { "name": "Elin", "contract": 5, "skills": ["lead"], "absent": ["W2-Wed"] },
+    { "name": "Frank", "contract": 5, "skills": ["lead"], "absent": ["W2-Wed"] },
+    { "name": "Grete", "contract": 5, "absent": ["W2-Wed"] },
+    { "name": "Hugo", "contract": 5, "skills": ["lead"] }
+  ]
+}
