@@ -1,0 +1,160 @@
+// RosterReport.cs prints a roster, its broken hard rules, its points and its missed wishes for a person to read.
+
+namespace LymCsharp.Roster;
+
+/// <summary>
+/// The text the program shows about a roster.
+/// </summary>
+public static class RosterReport
+{
+    private const int WeekWidth = 2 * RosterDays.PerWeek + 1;
+
+    /// <summary>
+    /// Prints one row per person and one column per day.
+    /// Nobody in the roster works more than one shift a day.
+    /// </summary>
+    public static void WriteTable(TextWriter output, RosterCase rosterCase, DutyRoster roster)
+    {
+        var nameWidth = NameWidth(rosterCase);
+        var weeks = Enumerable.Range(1, rosterCase.Weeks).ToList();
+        WriteRow("", weeks.Select(week => $"Week {week}"));
+        WriteRow("", weeks.Select(_ => "M T W T F S S"));
+        foreach (var person in rosterCase.People)
+        {
+            var letters = Enumerable.Range(0, rosterCase.Days).Select(day => LetterOf(roster, person, day));
+            WriteRow(person.Name, letters.Chunk(RosterDays.PerWeek).Select(week => string.Join(' ', week)));
+        }
+
+        output.WriteLine();
+        output.WriteLine("D day 07-15, E evening 15-23, N night 23-07");
+        output.WriteLine(". free, o free as asked for, h holiday, a fixed absence");
+
+        // Prints a name and the cells of one row in columns.
+        void WriteRow(string name, IEnumerable<string> cells) => output.WriteLine(
+            (name.PadRight(nameWidth) + string.Concat(cells.Select(cell => cell.PadRight(WeekWidth)))).TrimEnd());
+    }
+
+    /// <summary>
+    /// Prints each person's nights, weekend shifts and shifts in all, each beside their share.
+    /// </summary>
+    public static void WriteShares(TextWriter output, RosterCase rosterCase, RosterScore score)
+    {
+        var nameWidth = NameWidth(rosterCase);
+        output.WriteLine($"{"".PadRight(nameWidth)}{"Nights",13}{"Weekend",13}{"All shifts",13}");
+        output.WriteLine($"{"".PadRight(nameWidth)}{string.Concat(Enumerable.Repeat("   has  share", 3))}");
+        foreach (var person in score.People)
+        {
+            FairShare[] shares = [person.Nights, person.WeekendShifts, person.AllShifts];
+            output.WriteLine(
+                person.Person.Name.PadRight(nameWidth)
+                + string.Concat(shares.Select(share => $"{share.Count,6}{share.ShareText,7}")));
+        }
+    }
+
+    /// <summary>
+    /// Prints each broken hard rule, or that all are kept.
+    /// </summary>
+    public static void WriteHardRules(TextWriter output, IReadOnlyList<string> broken)
+    {
+        output.WriteLine(broken.Count == 0 ? "Every hard rule is kept." : $"Broken hard rules: {broken.Count}");
+        WriteIndented(output, broken);
+    }
+
+    /// <summary>
+    /// Prints the points per kind of wish, the broken holiday days and every other missed wish.
+    /// </summary>
+    public static void WriteWishes(TextWriter output, RosterScore score)
+    {
+        output.WriteLine($"Points for missed wishes: {score.Points} (fewer is better, 0 is perfect)");
+        WriteKind("Days off asked for", person => person.DayOffPoints);
+        WriteKind("Nights shared fairly", person => person.NightPoints);
+        WriteKind("Weekend shifts shared fairly", person => person.WeekendPoints);
+        WriteKind("All shifts shared fairly", person => person.ShiftPoints);
+        WriteKind("Single days", person => person.SingleDayPoints);
+
+        var broken = score.People.Where(person => person.BrokenHoliday.Count > 0).ToList();
+        output.WriteLine();
+        output.WriteLine($"Broken holiday days: {score.BrokenHolidayDays}, people: {broken.Count}");
+        WriteIndented(output, broken.Select(person => $"{person.Person.Name}: {JoinDays(person.BrokenHoliday)}"));
+
+        output.WriteLine();
+        output.WriteLine(score.Points == 0 ? "Other missed wishes: none" : "Other missed wishes:");
+        WriteIndented(output, score.People.SelectMany(DescribeMissedWishes));
+
+        // Prints the points that one kind of wish costs all people together.
+        void WriteKind(string kind, Func<PersonScore, long> points) =>
+            output.WriteLine($"  {kind,-28}{score.People.Sum(points),6}");
+    }
+
+    /// <summary>
+    /// Returns the width of a column that holds any name of the case with space after it.
+    /// </summary>
+    private static int NameWidth(RosterCase rosterCase) => rosterCase.People.Max(person => person.Name.Length) + 2;
+
+    /// <summary>
+    /// Returns the letter a table shows for a person on a day:
+    /// that of their first shift, or one that says why they are free.
+    /// </summary>
+    private static string LetterOf(DutyRoster roster, Person person, int day)
+    {
+        if (roster.Works(person, day))
+        {
+            return roster.ShiftsOf(person, day)[0].Letter();
+        }
+
+        return person.Absent.Contains(day) ? "a"
+            : person.Holiday.Contains(day) ? "h"
+            : person.DaysOff.Contains(day) ? "o"
+            : ".";
+    }
+
+    /// <summary>
+    /// Returns one line for each kind of wish that costs a person points.
+    /// </summary>
+    private static IEnumerable<string> DescribeMissedWishes(PersonScore score)
+    {
+        var name = score.Person.Name;
+        if (score.DayOffPoints > 0)
+        {
+            yield return $"{name}: works on {JoinDays(score.WorkedDaysOff)}, asked to be off ({score.DayOffPoints} points)";
+        }
+
+        if (score.NightPoints > 0)
+        {
+            yield return $"{name}: nights {score.Nights.Count}, share {score.Nights.ShareText} ({score.NightPoints} points)";
+        }
+
+        if (score.WeekendPoints > 0)
+        {
+            yield return $"{name}: weekend shifts {score.WeekendShifts.Count}, "
+                         + $"share {score.WeekendShifts.ShareText} ({score.WeekendPoints} points)";
+        }
+
+        if (score.ShiftPoints > 0)
+        {
+            yield return $"{name}: all shifts {score.AllShifts.Count}, "
+                         + $"share {score.AllShifts.ShareText} ({score.ShiftPoints} points)";
+        }
+
+        if (score.SingleDayPoints > 0)
+        {
+            yield return $"{name}: single days {JoinDays(score.SingleDays)} ({score.SingleDayPoints} points)";
+        }
+    }
+
+    /// <summary>
+    /// Returns the names of days as one text, with commas between them.
+    /// </summary>
+    private static string JoinDays(IEnumerable<int> days) => string.Join(", ", days.Select(RosterDays.ShortName));
+
+    /// <summary>
+    /// Prints each line indented by two spaces.
+    /// </summary>
+    private static void WriteIndented(TextWriter output, IEnumerable<string> lines)
+    {
+        foreach (var line in lines)
+        {
+            output.WriteLine($"  {line}");
+        }
+    }
+}

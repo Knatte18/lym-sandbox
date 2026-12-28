@@ -1,0 +1,15 @@
+{
+  "name": "mini",
+  "weeks": 1,
+  "needs": [
+    { "days": ["all"], "shift": "D", "people": 1 },
+    { "days": ["W1-Wed"], "shift": "D", "people": 1, "skills": { "lead": 1 } },
+    { "days": ["W1-Mon", "W1-Wed", "W1-Fri", "W1-Sat"], "shift": "N", "people": 1 }
+  ],
+  "people": [
+    { "name": "Ann", "contract": 5, "skills": ["lead"] },
+    { "name": "Bo", "contract": 5, "daysOff": ["W1-Tue"] },
+    { "name": "Cy", "contract": 3, "skills": ["lead"] },
+    { "name": "Di", "contract": 3, "holiday": ["W1-Sat"] }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "name": "part-time",
+  "weeks": 4,
+  "needs": [
+    { "days": ["weekdays"], "shift": "D", "people": 2, "skills": { "lead": 1 } },
+    { "days": ["weekdays"], "shift": "E", "people": 1 },
+    { "days": ["weekdays"], "shift": "N", "people": 1 },
+    { "days": ["weekends"], "shift": "D", "people": 1, "skills": { "lead": 1 } },
+    { "days": ["weekends"], "shift": "E", "people": 1 },
+    { "days": ["weekends"], "shift": "N", "people": 1 }
+  ],
+  "people": [
+    { "name": "Agnes", "contract": 5, "skills": ["lead"], "daysOff": ["W1-Sat", "W3-Fri"] },
+    { "name": "Birk", "contract": 3, "daysOff": ["W2-Sun", "W4-Wed"] },
+    { "name": "Cecilie", "contract": 5, "skills": ["lead"], "daysOff": ["W1-Fri", "W4-Sat"], "holiday": ["W2"] },
+    { "name": "Didrik", "contract": 5, "daysOff": ["W1-Mon", "W2-Sat", "W3-Sun"] },
+    { "name": "Eva", "contract": 3, "skills": ["lead"], "daysOff": ["W2-Fri", "W3-Thu", "W4-Sun"] },
+    { "name": "Finn", "contract": 5, "skills": ["lead"], "daysOff": ["W1-Sun", "W3-Tue", "W4-Fri"] },
+    { "name": "Gunn", "contract": 3, "daysOff": ["W1-Wed", "W2-Sat"], "holiday": ["W4"] },
+    { "name": "Harald", "contract": 5, "skills": ["lead"], "daysOff": ["W1-Thu", "W3-Sat"] },
+    { "name": "Ida", "contract": 3, "skills": ["lead"], "daysOff": ["W2-Mon", "W3-Fri", "W4-Sat"], "absent": ["W1-Tue to W1-Thu"] },
+    { "name": "Jonas", "contract": 5, "skills": ["lead"], "daysOff": ["W1-Fri", "W2-Tue", "W4-Sun"] }
+  ]
+}

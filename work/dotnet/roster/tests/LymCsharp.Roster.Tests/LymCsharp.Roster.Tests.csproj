@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="NUnit.Framework" />
+    <ProjectReference Include="..\..\src\LymCsharp.Roster\LymCsharp.Roster.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\..\cases\*.json" LinkBase="cases" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="testdata\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

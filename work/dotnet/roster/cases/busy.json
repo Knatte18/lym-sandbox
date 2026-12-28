@@ -1,0 +1,32 @@
+{
+  "name": "busy",
+  "weeks": 4,
+  "needs": [
+    { "days": ["weekdays"], "shift": "D", "people": 4, "skills": { "lead": 1 } },
+    { "days": ["weekdays"], "shift": "E", "people": 3 },
+    { "days": ["weekdays"], "shift": "N", "people": 2 },
+    { "days": ["weekends"], "shift": "D", "people": 3, "skills": { "lead": 1 } },
+    { "days": ["weekends"], "shift": "E", "people": 2 },
+    { "days": ["weekends"], "shift": "N", "people": 2 }
+  ],
+  "people": [
+    { "name": "Adrian", "contract": 5, "skills": ["lead"], "daysOff": ["W1-Sat", "W3-Wed", "W4-Fri"] },
+    { "name": "Berit", "contract": 5, "daysOff": ["W2-Fri", "W4-Mon"] },
+    { "name": "Christian", "contract": 3, "skills": ["lead"], "daysOff": ["W1-Sun", "W3-Sat"] },
+    { "name": "Dina", "contract": 5, "skills": ["lead"], "daysOff": ["W2-Thu", "W3-Fri"], "holiday": ["W1"] },
+    { "name": "Erik", "contract": 5, "daysOff": ["W1-Fri", "W2-Sun", "W4-Tue"] },
+    { "name": "Frida", "contract": 5, "skills": ["lead"], "daysOff": ["W2-Sat", "W4-Thu"] },
+    { "name": "Gustav", "contract": 3, "daysOff": ["W1-Tue", "W3-Sun", "W4-Sat"] },
+    { "name": "Hilde", "contract": 5, "skills": ["lead"], "daysOff": ["W1-Fri", "W3-Mon"] },
+    { "name": "Ivar", "contract": 5, "daysOff": ["W2-Wed", "W4-Sun"], "holiday": ["W3"] },
+    { "name": "Jenny", "contract": 3, "skills": ["lead"], "daysOff": ["W1-Sat", "W2-Fri", "W3-Thu"] },
+    { "name": "Karl", "contract": 5, "skills": ["lead"], "daysOff": ["W3-Sat", "W4-Wed"], "absent": ["W2-Mon to W2-Wed"] },
+    { "name": "Linn", "contract": 5, "daysOff": ["W1-Thu", "W3-Fri", "W4-Sun"] },
+    { "name": "Mathias", "contract": 3, "daysOff": ["W2-Sat", "W4-Fri"] },
+    { "name": "Nils", "contract": 5, "skills": ["lead"], "daysOff": ["W1-Sun", "W2-Tue", "W4-Sat"] },
+    { "name": "Oda", "contract": 3, "skills": ["lead"], "daysOff": ["W1-Wed", "W3-Fri"] },
+    { "name": "Petter", "contract": 5, "daysOff": ["W2-Sun", "W3-Tue"], "holiday": ["W4"] },
+    { "name": "Ragna", "contract": 5, "skills": ["lead"], "daysOff": ["W1-Mon", "W2-Fri", "W3-Sun"] },
+    { "name": "Sindre", "contract": 3, "daysOff": ["W1-Fri", "W3-Thu", "W4-Sun"] }
+  ]
+}
