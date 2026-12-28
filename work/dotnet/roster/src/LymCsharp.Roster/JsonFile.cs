@@ -1,7 +1,7 @@
 // JsonFile.cs reads the JSON files the user names and reports what is wrong with them.
 
-using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 
 namespace LymCsharp.Roster;
 
@@ -20,23 +20,19 @@ internal static class JsonFile
     private static readonly JsonSerializerOptions Options = new(JsonSerializerOptions.Strict)
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
     };
 
     /// <summary>
     /// Reads a file whose content has exactly the shape of the type, with no null anywhere.
+    /// The type is built from texts, whole numbers, lists, dictionaries with texts as keys, and records of these.
     /// </summary>
     public static T Read<T>(string path)
     {
-        try
-        {
-            var content = File.ReadAllText(path);
-            RejectNull(content);
-            return JsonSerializer.Deserialize<T>(content, Options)!;
-        }
-        catch (Exception problem) when (IsFileProblem(problem) || problem is JsonException)
-        {
-            throw new RosterFileException(path, problem.Message, problem);
-        }
+        var content = ReadText(path);
+        return JsonShape.FindFault(content, typeof(T), Options) is { } fault
+            ? throw new RosterFileException(path, fault)
+            : JsonSerializer.Deserialize<T>(content, Options)!;
     }
 
     /// <summary>
@@ -46,17 +42,17 @@ internal static class JsonFile
         problem is IOException or UnauthorizedAccessException or ArgumentException;
 
     /// <summary>
-    /// Checks that a JSON text holds no null anywhere.
+    /// Returns the whole text of a file.
     /// </summary>
-    private static void RejectNull(string content)
+    private static string ReadText(string path)
     {
-        var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(content));
-        while (reader.Read())
+        try
         {
-            if (reader.TokenType == JsonTokenType.Null)
-            {
-                throw new JsonException("null is not a value here; leave the entry out instead.");
-            }
+            return File.ReadAllText(path);
+        }
+        catch (Exception problem) when (IsFileProblem(problem))
+        {
+            throw new RosterFileException(path, problem.Message, problem);
         }
     }
 }

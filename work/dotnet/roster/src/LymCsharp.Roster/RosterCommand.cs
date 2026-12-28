@@ -42,6 +42,12 @@ public static class RosterCommand
         {
             switch (args)
             {
+                case ["plan" or "simple" or "check", "", _]:
+                    return RefuseEmptyPath("case file", error);
+                case ["plan" or "simple" or "check", _, ""]:
+                    return RefuseEmptyPath("roster file", error);
+                case ["compare", ""]:
+                    return RefuseEmptyPath("directory of cases", error);
                 case ["plan", var casePath, var rosterPath]:
                     return Plan(casePath, rosterPath, output, error);
                 case ["simple", var casePath, var rosterPath]:
@@ -60,6 +66,15 @@ public static class RosterCommand
             error.WriteLine(problem.Message);
             return BadInput;
         }
+    }
+
+    /// <summary>
+    /// Prints that the path of something the command needs is empty, and returns the exit code.
+    /// </summary>
+    private static int RefuseEmptyPath(string what, TextWriter error)
+    {
+        error.WriteLine($"The path of the {what} is empty. A shell variable that is not set gives an empty path.");
+        return BadInput;
     }
 
     /// <summary>
@@ -130,11 +145,12 @@ public static class RosterCommand
 
     /// <summary>
     /// Reads the case in one file, when a roster for it may be saved to the other.
+    /// Neither path is empty.
     /// </summary>
     private static RosterCase ReadCaseToFill(string casePath, string rosterPath)
     {
         var rosterCase = CaseFile.Read(casePath);
-        return rosterPath.Length > 0 && Path.GetFullPath(rosterPath) == Path.GetFullPath(casePath)
+        return Path.GetFullPath(rosterPath) == Path.GetFullPath(casePath)
             ? throw new RosterFileException(rosterPath, "this is the case file; name another file for the roster.")
             : rosterCase;
     }

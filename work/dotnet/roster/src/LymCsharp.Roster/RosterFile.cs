@@ -41,7 +41,7 @@ public static class RosterFile
                 {
                     if (!people.TryGetValue(name, out var person))
                     {
-                        throw new RosterFileException(path, $"\"{name}\" on {expectedDays[day]} is not in the case.");
+                        throw new RosterFileException(path, $"{VisibleText.Quote(name)} on {expectedDays[day]} is not in the case.");
                     }
 
                     if (roster.PeopleOn(day, shift).Contains(person))

@@ -59,10 +59,11 @@ Of two rosters that keep every hard rule, the better one is decided by the first
 1. fewer broken holiday days;
 2. broken holiday days spread over more people;
 3. fewer points;
-4. a better balance of three things: day and evening shifts close to each person's shares,
+4. a better balance of three things: day shifts, evenings and nights close to each person's shares,
    shifts spread evenly over the weeks, and few changes of shift from one working day to the next.
 
-The search always does the same amount of work with the same random numbers, so the same case gives the same roster.
+When the best roster so far breaks a holiday day, the search goes on for longer to find one that breaks fewer.
+No clock decides when it stops, and it always uses the same random numbers, so the same case gives the same roster.
 It cannot prove that its roster is the best one.
 When it breaks a holiday day, it says that this is the fewest it found, not that fewer is impossible.
 When it finds no roster, one may still exist, and it names the shift that was hardest to fill.
@@ -139,6 +140,8 @@ Day shifts, evenings, weekend shifts, which start on a Saturday or a Sunday, and
 A share is seldom a whole number, so only whole shifts away from it cost points: 5 nights cost nothing when the share is 4.20.
 Day shifts and evenings away from their shares cost no points,
 but among rosters that are equal up to the points, the planner prefers those that share them evenly.
+In the same way it prefers to spread nights above the shares over several people,
+since a night too many costs the same points whoever gets it.
 A share takes no account of skills:
 someone whom a skill keeps from nights, as described under [Plan a roster](#plan-a-roster),
 still has a share of the nights, and their missed nights cost points.
@@ -186,9 +189,17 @@ The example only shows the format: two people are too few for these shifts, so n
 
 - A line in `needs` says how many people a shift needs on some days, and how many of them need a skill.
   A later line replaces an earlier one for its days and shift, and a shift that no line names needs nobody.
+  A shift can need at most 1000 people.
+- The name of the case, of a person or of a skill must show something on the screen and stand on one line,
+  with no space at either end and no hidden characters.
+  No two people may have names that look the same,
+  and a character that only picks a variant of the one before it does not tell two names apart.
 - `contract` is the most shifts the person works in a week.
 - `skills`, `daysOff`, `holiday` and `absent` may be left out.
   A day may stand in only one of the last three.
+
+When the program cannot use a case file, it says what is wrong and where:
+the line of the file or the entry of `needs`, both counted from 1, or the person.
 
 A list of days may hold any of these:
 

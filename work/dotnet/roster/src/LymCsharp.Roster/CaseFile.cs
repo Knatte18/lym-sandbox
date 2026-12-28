@@ -8,6 +8,7 @@ namespace LymCsharp.Roster;
 public static class CaseFile
 {
     private const int MostWeeks = 4;
+    private const int MostPeopleOnShift = 1000;
 
     /// <summary>
     /// Reads the case a file holds.
@@ -15,6 +16,7 @@ public static class CaseFile
     public static RosterCase Read(string path)
     {
         var content = JsonFile.Read<CaseContent>(path);
+        CheckName(path, "the case's name", content.Name);
         if (content.Weeks is < 1 or > MostWeeks)
         {
             throw new RosterFileException(path, $"\"weeks\" is {content.Weeks}, and must be from 1 to {MostWeeks}.");
@@ -24,17 +26,24 @@ public static class CaseFile
     }
 
     /// <summary>
-    /// Returns the people of a case file's content, at least one, each with a name of their own.
+    /// Returns the people of a case file's content, at least one, each with a name that looks like no other.
     /// The path is that of the file, and the content's number of weeks must be one a case can have.
     /// </summary>
     private static List<Person> ReadPeople(string path, CaseContent content)
     {
         var people = new List<Person>();
+        var namesByLook = new Dictionary<string, string>();
         foreach (var line in content.People)
         {
-            if (string.IsNullOrWhiteSpace(line.Name) || people.Any(person => person.Name == line.Name))
+            CheckName(path, "the name", line.Name);
+            var look = VisibleText.LookOf(line.Name);
+            if (!namesByLook.TryAdd(look, line.Name))
             {
-                throw new RosterFileException(path, $"the name \"{line.Name}\" is empty or used twice.");
+                throw new RosterFileException(
+                    path,
+                    namesByLook[look] == line.Name
+                        ? $"the name {VisibleText.Quote(line.Name)} is used twice."
+                        : $"the names {VisibleText.Quote(namesByLook[look])} and {VisibleText.Quote(line.Name)} look the same.");
             }
 
             if (line.Contract is < 1 or > RosterDays.PerWeek)
@@ -55,13 +64,18 @@ public static class CaseFile
     /// </summary>
     private static Person ReadPerson(string path, PersonLine line, int weeks)
     {
-        var daysOff = ReadDays(path, line.DaysOff ?? [], weeks);
-        var holiday = ReadDays(path, line.Holiday ?? [], weeks);
-        var absent = ReadDays(path, line.Absent ?? [], weeks);
+        var daysOff = ReadDays(path, $"{line.Name}, \"daysOff\"", line.DaysOff ?? [], weeks);
+        var holiday = ReadDays(path, $"{line.Name}, \"holiday\"", line.Holiday ?? [], weeks);
+        var absent = ReadDays(path, $"{line.Name}, \"absent\"", line.Absent ?? [], weeks);
         foreach (var day in daysOff.Intersect(holiday).Concat(daysOff.Intersect(absent)).Concat(holiday.Intersect(absent)))
         {
             throw new RosterFileException(
                 path, $"{line.Name} has {RosterDays.ShortName(day)} in more than one of \"daysOff\", \"holiday\" and \"absent\".");
+        }
+
+        foreach (var skill in line.Skills ?? [])
+        {
+            CheckName(path, $"{line.Name}: the skill", skill);
         }
 
         return new Person
@@ -90,17 +104,13 @@ public static class CaseFile
             }
         }
 
-        foreach (var line in content.Needs)
+        foreach (var (index, line) in content.Needs.Index())
         {
-            var need = new Need(line.People, line.Skills ?? []);
-            if (need.People < 0 || need.Skills.Values.Any(count => count < 1 || count > need.People))
-            {
-                throw new RosterFileException(
-                    path, "a line of \"needs\" asks for fewer than 0 people, or for a skill of fewer than 1 or more than its people.");
-            }
-
-            var shift = ReadShift(path, line.Shift);
-            foreach (var day in ReadDays(path, line.Days, content.Weeks))
+            var place = $"entry {index + 1} of \"needs\", shift {VisibleText.Quote(line.Shift)} "
+                        + $"on {string.Join(", ", line.Days.Select(VisibleText.Quote))}";
+            var need = ReadNeed(path, place, line);
+            var shift = ReadShift(path, place, line.Shift);
+            foreach (var day in ReadDays(path, place, line.Days, content.Weeks))
             {
                 needs[day, (int)shift] = need;
             }
@@ -110,30 +120,78 @@ public static class CaseFile
     }
 
     /// <summary>
-    /// Returns the shift that a letter in the case file at the path stands for.
+    /// Returns the number of people and of skills that a line of needs asks for.
+    /// The place names the line in the file at the path.
     /// </summary>
-    private static Shift ReadShift(string path, string letter)
+    private static Need ReadNeed(string path, string place, NeedLine line)
+    {
+        if (line.People is < 0 or > MostPeopleOnShift)
+        {
+            throw new RosterFileException(
+                path, $"{place}: \"people\" is {line.People}, and must be from 0 to {MostPeopleOnShift}.");
+        }
+
+        foreach (var (skill, count) in line.Skills ?? [])
+        {
+            CheckName(path, $"{place}: the skill", skill);
+            if (count < 1)
+            {
+                throw new RosterFileException(
+                    path, $"{place}: the skill {VisibleText.Quote(skill)} is asked of {count} people, and must be of at least 1.");
+            }
+
+            if (count > line.People)
+            {
+                throw new RosterFileException(
+                    path,
+                    $"{place}: the skill {VisibleText.Quote(skill)} is asked of {count} people, "
+                    + $"and the shift has only {line.People} in all.");
+            }
+        }
+
+        return new Need(line.People, line.Skills ?? []);
+    }
+
+    /// <summary>
+    /// Checks that a name in the file at the path can be shown in a table.
+    /// The subject says whose name it is, such as "the name".
+    /// </summary>
+    private static void CheckName(string path, string subject, string name)
+    {
+        if (VisibleText.FindFault(name) is { } fault)
+        {
+            throw new RosterFileException(path, $"{subject} {VisibleText.Quote(name)} {fault}.");
+        }
+    }
+
+    /// <summary>
+    /// Returns the shift that a letter stands for.
+    /// The place says where in the file at the path the letter stands.
+    /// </summary>
+    private static Shift ReadShift(string path, string place, string letter)
     {
         foreach (var shift in Shifts.All.Where(shift => shift.Letter() == letter))
         {
             return shift;
         }
 
-        throw new RosterFileException(path, $"\"{letter}\" is no shift; write \"D\", \"E\" or \"N\".");
+        throw new RosterFileException(path, $"{place}: {VisibleText.Quote(letter)} is no shift; write \"D\", \"E\" or \"N\".");
     }
 
     /// <summary>
     /// Returns the days that the texts of a list name together, in a roster of the given number of weeks.
-    /// The path is that of the file the list stands in.
+    /// The place says where in the file at the path the list stands.
     /// </summary>
-    private static HashSet<int> ReadDays(string path, List<string> texts, int weeks)
+    private static HashSet<int> ReadDays(string path, string place, List<string> texts, int weeks)
     {
         var days = new HashSet<int>();
         foreach (var text in texts)
         {
             if (!RosterDays.TryParse(text, weeks, out var named))
             {
-                throw new RosterFileException(path, $"\"{text}\" names no day in a roster of {weeks} weeks.");
+                var length = weeks == 1 ? "1 week" : $"{weeks} weeks";
+                throw new RosterFileException(
+                    path, $"{place}: {VisibleText.Quote(text)} names no day in a roster of {length}.");
             }
 
             days.UnionWith(named);

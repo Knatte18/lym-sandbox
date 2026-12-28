@@ -22,7 +22,7 @@ public static class Comparison
     public static bool Run(string directory, TextWriter output, TextWriter error)
     {
         var reference = ReferenceFile.Read(Path.Combine(directory, ReferenceFile.Name));
-        var nameWidth = reference.Max(entry => entry.Key.Length) + 2;
+        var nameWidth = reference.Max(entry => VisibleText.WidthOf(entry.Key)) + 2;
         var results = new List<CaseResult>();
         var hasProblems = false;
         output.WriteLine($"{"".PadRight(nameWidth)}   Simple  Planned  Percent  Broken holiday  Seconds");
@@ -75,7 +75,7 @@ public static class Comparison
             var points = $"{simple?.ToString(CultureInfo.InvariantCulture) ?? "-",9}"
                          + $"{planned?.ToString(CultureInfo.InvariantCulture) ?? "-",9}{percent,9}";
             var brokenHoliday = cases.Sum(result => result.Planned?.BrokenHolidayDays ?? 0);
-            return $"{title.PadRight(nameWidth)}{points}{brokenHoliday,16}{seconds,9}  {remark}";
+            return $"{VisibleText.PadRight(title, nameWidth)}{points}{brokenHoliday,16}{seconds,9}  {remark}";
         }
     }
 

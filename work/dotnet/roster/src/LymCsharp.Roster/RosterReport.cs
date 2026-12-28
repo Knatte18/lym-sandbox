@@ -31,7 +31,7 @@ public static class RosterReport
 
         // Prints a name and the cells of one row in columns.
         void WriteRow(string name, IEnumerable<string> cells) => output.WriteLine(
-            (name.PadRight(nameWidth) + string.Concat(cells.Select(cell => cell.PadRight(WeekWidth)))).TrimEnd());
+            (VisibleText.PadRight(name, nameWidth) + string.Concat(cells.Select(cell => cell.PadRight(WeekWidth)))).TrimEnd());
     }
 
     /// <summary>
@@ -48,7 +48,7 @@ public static class RosterReport
             FairShare[] shares =
                 [person.DayShifts, person.Evenings, person.Nights, person.WeekendShifts, person.AllShifts];
             output.WriteLine(
-                person.Person.Name.PadRight(nameWidth)
+                VisibleText.PadRight(person.Person.Name, nameWidth)
                 + string.Concat(shares.Select(share => $"{share.Count,6}{share.ShareText,7}")));
         }
     }
@@ -114,9 +114,10 @@ public static class RosterReport
     }
 
     /// <summary>
-    /// Returns the width of a column that holds any name of the case with space after it.
+    /// Returns the width on the screen of a column that holds any name of the case with space after it.
     /// </summary>
-    private static int NameWidth(RosterCase rosterCase) => rosterCase.People.Max(person => person.Name.Length) + 2;
+    private static int NameWidth(RosterCase rosterCase) =>
+        rosterCase.People.Max(person => VisibleText.WidthOf(person.Name)) + 2;
 
     /// <summary>
     /// Returns the letter a table shows for a person on a day:

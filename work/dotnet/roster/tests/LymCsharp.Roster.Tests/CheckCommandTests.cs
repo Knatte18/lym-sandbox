@@ -23,6 +23,18 @@ public class CheckCommandTests
         }
         """;
 
+    // A case with one need, for the evening shift on W1-Tue, whose numbers stand between the two parts.
+    private const string BeforeNeed =
+        """{ "name": "t", "weeks": 1, "needs": [{ "days": ["W1-Tue"], "shift": "E", """;
+
+    private const string AfterNeed = """ }], "people": [{ "name": "Kim", "contract": 5 }] }""";
+
+    // A case with two people, of whom the second has the name between the two parts.
+    private const string BeforeName =
+        """{ "name": "t", "weeks": 1, "needs": [], "people": [{ "name": "Kim", "contract": 5 }, { "contract": 5, "name": """ + " \"";
+
+    private const string AfterName = "\" }] }";
+
     private string _directory = null!;
     private string _casePath = null!;
     private string _rosterPath = null!;
@@ -148,10 +160,39 @@ public class CheckCommandTests
         });
     }
 
-    [TestCase("{", "{\"days\":[]}", "case.json", TestName = "Check refuses a case that is not JSON")]
-    [TestCase(null, "{\"days\":[]}", "case.json", TestName = "Check refuses a missing case")]
-    [TestCase(TwoWeekCase, "{\"days\":[]}", "W1-Mon to W2-Sun", TestName = "Check refuses a roster without all days")]
-    [TestCase(TwoWeekCase, "{\"days\":null}", "null", TestName = "Check refuses a null")]
+    [TestCase("{", "{\"days\":[]}", "case.json", TestName = "{m}(a case that is not JSON)")]
+    [TestCase(null, "{\"days\":[]}", "case.json", TestName = "{m}(a missing case)")]
+    [TestCase(
+        "{\"name\":\"t\",}", "{\"days\":[]}", "line 1, character 13: there is a comma too many",
+        TestName = "{m}(a comma too many)")]
+    [TestCase(
+        "{\n\"name\": \"t\", \"weeks\": 1, \"needs\": [],\n\"people\": [{ \"name\": \"Kim\", \"contract\": 5, \"daysoff\": [] }] }",
+        "{\"days\":[]}", "line 3: the key \"daysoff\" is unknown",
+        TestName = "{m}(a misspelled key)")]
+    [TestCase(
+        BeforeNeed + "\"people\": 1, \"skills\": { \"lead\": 2 }" + AfterNeed, "{\"days\":[]}",
+        "shift \"E\" on \"W1-Tue\": the skill \"lead\" is asked of 2 people",
+        TestName = "{m}(a need for more people with a skill than people)")]
+    [TestCase(
+        BeforeNeed + "\"people\": 2147483647" + AfterNeed, "{\"days\":[]}", "shift \"E\" on \"W1-Tue\": \"people\" is 2147483647",
+        TestName = "{m}(a need too large to add up)")]
+    [TestCase(
+        BeforeName + "Bo\\nEvery hard rule is kept." + AfterName, "{\"days\":[]}", "\"Bo\\nEvery hard rule is kept.\"",
+        TestName = "{m}(a name with a line break)")]
+    [TestCase(
+        BeforeName + "a\\uFFFEb" + AfterName, "{\"days\":[]}", "\"a\\uFFFEb\" holds a character that the program does not know",
+        TestName = "{m}(a name with a character that Unicode gives no meaning)")]
+    [TestCase(
+        BeforeName + "Kim " + AfterName, "{\"days\":[]}", "\"Kim \" has a space",
+        TestName = "{m}(a name with a space at the end)")]
+    [TestCase(
+        BeforeName + "\\u200b" + AfterName, "{\"days\":[]}", "\"\\u200B\" shows nothing",
+        TestName = "{m}(a name that cannot be seen)")]
+    [TestCase(
+        "{\"name\":\"a\\nb\",\"weeks\":1,\"needs\":[],\"people\":[]}", "{\"days\":[]}", "\"a\\nb\"",
+        TestName = "{m}(a case name with a line break)")]
+    [TestCase(TwoWeekCase, "{\"days\":[]}", "W1-Mon to W2-Sun", TestName = "{m}(a roster without all days)")]
+    [TestCase(TwoWeekCase, "{\"days\":null}", "null", TestName = "{m}(a null)")]
     public void CheckExitsTwoAndNamesInputItCannotRead(string? caseText, string rosterText, string named)
     {
         if (caseText is not null)

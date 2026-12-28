@@ -160,7 +160,7 @@ internal sealed class Draft
     /// <summary>
     /// Returns every skill that some shift of the case needs, each once.
     /// </summary>
-    private static IEnumerable<string> SkillsNeeded(RosterCase rosterCase) =>
+    public static IEnumerable<string> SkillsNeeded(RosterCase rosterCase) =>
         Enumerable.Range(0, rosterCase.Days)
             .SelectMany(day => Shifts.All.SelectMany(shift => rosterCase.NeedOf(day, shift).Skills.Keys))
             .Distinct();

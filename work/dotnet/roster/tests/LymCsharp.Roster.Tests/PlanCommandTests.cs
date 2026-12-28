@@ -54,13 +54,39 @@ public class PlanCommandTests
         }
     }
 
-    [Test]
-    public void PlanSharesDayAndEveningShiftsEvenlyAndNamesTheSkillThatKeepsPeopleFromNights()
+    [TestCase(
+        "\"people\": 1",
+        """
+        { "name": "Ann", "contract": 5, "skills": ["lead"] },
+        { "name": "Bo", "contract": 5, "skills": ["lead"] },
+        { "name": "Cy", "contract": 5, "skills": ["lead"] },
+        { "name": "Di", "contract": 5, "skills": ["lead"] },
+        { "name": "Eva", "contract": 5, "skills": ["lead"] },
+        { "name": "Finn", "contract": 5, "skills": ["lead"] },
+        { "name": "Gry", "contract": 5 },
+        { "name": "Hal", "contract": 5 }
+        """,
+        5, "Gry, Hal", "Gry: nights 0, share 3.50 \\(15 points\\)",
+        TestName = "{m}(people with equal shares)")]
+    [TestCase(
+        "\"people\": 2, \"skills\": { \"lead\": 1 }",
+        """
+        { "name": "Anna", "contract": 5, "skills": ["lead"], "holiday": ["W3"] },
+        { "name": "Ben", "contract": 5, "skills": ["lead"], "daysOff": ["W1-Sat", "W1-Sun"] },
+        { "name": "Carla", "contract": 5, "skills": ["lead"] },
+        { "name": "David", "contract": 5, "skills": ["lead"], "absent": ["W3-Mon to W3-Fri"] },
+        { "name": "Eva", "contract": 5, "skills": ["lead"], "daysOff": ["Wed"] },
+        { "name": "Farid", "contract": 4 },
+        { "name": "Greta", "contract": 4, "holiday": ["W4"] },
+        { "name": "Hugo", "contract": 3, "daysOff": ["weekends"] },
+        { "name": "Ines", "contract": 3 },
+        { "name": "Jon", "contract": 2 }
+        """,
+        6, "Farid, Greta, Hugo, Ines, Jon", "Farid: nights 0, share 2.96 \\(10 points\\)",
+        TestName = "{m}(nights above the share of all who can work them)")]
+    public void PlanSharesShiftsEvenlyAndNamesTheSkillThatKeepsPeopleFromNights(
+        string dayNeed, string people, int mostNights, string keptOut, string missedNights)
     {
-        string[] leads = ["Ann", "Bo", "Cy", "Di", "Eva", "Finn"];
-        string[] others = ["Gry", "Hal"];
-        var people = leads.Select(name => $$"""{ "name": "{{name}}", "contract": 5, "skills": ["lead"] }""")
-            .Concat(others.Select(name => $$"""{ "name": "{{name}}", "contract": 5 }"""));
         var casePath = Path.Combine(_directory, "case.json");
         File.WriteAllText(
             casePath,
@@ -69,11 +95,11 @@ public class PlanCommandTests
               "name": "night-leads",
               "weeks": 4,
               "needs": [
-                { "days": ["all"], "shift": "D", "people": 1 },
-                { "days": ["all"], "shift": "E", "people": 1 },
+                { "days": ["all"], "shift": "D", {{dayNeed}} },
+                { "days": ["all"], "shift": "E", {{dayNeed}} },
                 { "days": ["all"], "shift": "N", "people": 1, "skills": { "lead": 1 } }
               ],
-              "people": [{{string.Join(",", people)}}]
+              "people": [{{people}}]
             }
             """);
 
@@ -84,41 +110,51 @@ public class PlanCommandTests
         var days = saved.RootElement.GetProperty("days").EnumerateArray().ToList();
         Assert.Multiple(() =>
         {
-            foreach (var name in leads.Concat(others))
+            foreach (var name in NamesOn("D").Concat(NamesOn("E")).Distinct())
             {
                 Assert.That(CountOf(name, "D") - CountOf(name, "E"), Is.InRange(-2, 2), name);
+                Assert.That(CountOf(name, "N"), Is.AtMost(mostNights), name);
             }
 
-            Assert.That(run.Output, Does.Match("night shift on 28 of 28 days: .*\\blead\\b.*\\n.*: Gry, Hal\\n"));
-            Assert.That(run.Output, Does.Match("Gry: nights 0, share 3.50 \\(15 points\\); 28 of 28 nights .*\\blead\\n"));
+            Assert.That(run.Output, Does.Match($"night shift on 28 of 28 days: .*\\blead\\b.*\\n.*: {keptOut}\\n"));
+            Assert.That(run.Output, Does.Match($"{missedNights}; 28 of 28 nights .*\\blead\\n"));
         });
 
+        // Returns the names on a shift over all days of the saved file, once for each time.
+        IEnumerable<string> NamesOn(string shift) =>
+            days.SelectMany(day => day.GetProperty(shift).EnumerateArray().Select(person => person.GetString()!));
+
         // Returns how many times a person works a shift in the saved file.
-        int CountOf(string name, string shift) =>
-            days.Sum(day => day.GetProperty(shift).EnumerateArray().Count(person => person.GetString() == name));
+        int CountOf(string name, string shift) => NamesOn(shift).Count(other => other == name);
     }
 
     [TestCase(
-        null, "4, people: 4",
-        TestName = "Plan breaks four holiday days of four people when short staffed")]
+        "cases/short-staffed.json", null, "4, people: 4",
+        TestName = "{m}(short staffed on two days)")]
     [TestCase(
+        "testdata/no-slack.json", null, "0, people: 0",
+        Category = "Slow",
+        TestName = "{m}(everyone needed on every day but their holidays)")]
+    [TestCase(
+        null,
         """
         { "name": "Ann", "contract": 3 },
         { "name": "Bo", "contract": 4, "holiday": ["W1", "W2", "W3", "W4"] }
         """,
         "16, people: 1",
-        TestName = "Plan breaks holiday days before it breaks a hard rule")]
+        TestName = "{m}(a hard rule would break otherwise)")]
     [TestCase(
+        null,
         """
         { "name": "Ann", "contract": 5, "holiday": ["all"] },
         { "name": "Bo", "contract": 5 }
         """,
         "8, people: 1",
-        TestName = "Plan breaks no more holiday days than the contracts force")]
-    public void PlanBreaksTheFewestHolidayDays(string? people, string expected)
+        TestName = "{m}(the contracts force some)")]
+    public void PlanBreaksTheFewestHolidayDays(string? shippedCase, string? people, string expected)
     {
-        var casePath = ProgramRun.ShippedFile("cases/short-staffed.json");
-        if (people is not null)
+        var casePath = ProgramRun.ShippedFile(shippedCase ?? "");
+        if (shippedCase is null)
         {
             casePath = Path.Combine(_directory, "case.json");
             File.WriteAllText(
@@ -139,7 +175,8 @@ public class PlanCommandTests
         Assert.Multiple(() =>
         {
             Assert.That(run.ExitCode, Is.EqualTo(0));
-            Assert.That(run.Output, Does.Contain($"\nBroken holiday days: {expected}\n").And.Contain("fewest"));
+            Assert.That(run.Output, Does.Contain($"\nBroken holiday days: {expected}\n"));
+            Assert.That(run.Output.Contains("fewest"), Is.EqualTo(expected != "0, people: 0"));
             Assert.That(check.ExitCode, Is.EqualTo(0));
         });
     }
