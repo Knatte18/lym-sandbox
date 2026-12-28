@@ -35,19 +35,45 @@ public static class RosterReport
     }
 
     /// <summary>
-    /// Prints each person's nights, weekend shifts and shifts in all, each beside their share.
+    /// Prints each person's day shifts, evenings, nights, weekend shifts and shifts in all, each beside their share.
     /// </summary>
     public static void WriteShares(TextWriter output, RosterCase rosterCase, RosterScore score)
     {
         var nameWidth = NameWidth(rosterCase);
-        output.WriteLine($"{"".PadRight(nameWidth)}{"Nights",13}{"Weekend",13}{"All shifts",13}");
-        output.WriteLine($"{"".PadRight(nameWidth)}{string.Concat(Enumerable.Repeat("   has  share", 3))}");
+        string[] kinds = ["Day shifts", "Evenings", "Nights", "Weekend", "All shifts"];
+        output.WriteLine("".PadRight(nameWidth) + string.Concat(kinds.Select(kind => $"{kind,13}")));
+        output.WriteLine("".PadRight(nameWidth) + string.Concat(kinds.Select(_ => "   has  share")));
         foreach (var person in score.People)
         {
-            FairShare[] shares = [person.Nights, person.WeekendShifts, person.AllShifts];
+            FairShare[] shares =
+                [person.DayShifts, person.Evenings, person.Nights, person.WeekendShifts, person.AllShifts];
             output.WriteLine(
                 person.Person.Name.PadRight(nameWidth)
                 + string.Concat(shares.Select(share => $"{share.Count,6}{share.ShareText,7}")));
+        }
+    }
+
+    /// <summary>
+    /// Prints which shifts a skill keeps people from, and whom, with an empty line before it.
+    /// Prints nothing when there are no such shifts.
+    /// </summary>
+    public static void WriteSkillLimits(TextWriter output, RosterCase rosterCase)
+    {
+        var limits = SkillLimit.FindAll(rosterCase);
+        if (limits.Count == 0)
+        {
+            return;
+        }
+
+        output.WriteLine();
+        output.WriteLine("Shifts that a skill keeps people from:");
+        foreach (var limit in limits)
+        {
+            output.WriteLine(
+                $"  The {limit.Shift.LongName()} on {limit.ClosedDays} of {limit.NeededDays} days: "
+                + $"every place needs the skill {JoinSkills(limit)}.");
+            output.WriteLine(
+                "    Cannot work it then: " + string.Join(", ", limit.KeptOut.Select(person => person.Name)));
         }
     }
 
@@ -63,8 +89,9 @@ public static class RosterReport
     /// <summary>
     /// Prints the points per kind of wish, the broken holiday days and every other missed wish.
     /// </summary>
-    public static void WriteWishes(TextWriter output, RosterScore score)
+    public static void WriteWishes(TextWriter output, RosterCase rosterCase, RosterScore score)
     {
+        var nightLimits = SkillLimit.FindAll(rosterCase).Where(limit => limit.Shift == Shift.Night).ToList();
         output.WriteLine($"Points for missed wishes: {score.Points} (fewer is better, 0 is perfect)");
         WriteKind("Days off asked for", person => person.DayOffPoints);
         WriteKind("Nights shared fairly", person => person.NightPoints);
@@ -79,7 +106,7 @@ public static class RosterReport
 
         output.WriteLine();
         output.WriteLine(score.Points == 0 ? "Other missed wishes: none" : "Other missed wishes:");
-        WriteIndented(output, score.People.SelectMany(DescribeMissedWishes));
+        WriteIndented(output, score.People.SelectMany(person => DescribeMissedWishes(person, nightLimits)));
 
         // Prints the points that one kind of wish costs all people together.
         void WriteKind(string kind, Func<PersonScore, long> points) =>
@@ -110,8 +137,9 @@ public static class RosterReport
 
     /// <summary>
     /// Returns one line for each kind of wish that costs a person points.
+    /// Too few nights stand with the skills that keep the person from some, which are among the given limits.
     /// </summary>
-    private static IEnumerable<string> DescribeMissedWishes(PersonScore score)
+    private static IEnumerable<string> DescribeMissedWishes(PersonScore score, IReadOnlyList<SkillLimit> nightLimits)
     {
         var name = score.Person.Name;
         if (score.DayOffPoints > 0)
@@ -121,7 +149,11 @@ public static class RosterReport
 
         if (score.NightPoints > 0)
         {
-            yield return $"{name}: nights {score.Nights.Count}, share {score.Nights.ShareText} ({score.NightPoints} points)";
+            var reasons = nightLimits
+                .Where(limit => score.Nights.IsBelowShare && limit.KeptOut.Contains(score.Person))
+                .Select(limit => $"; {limit.ClosedDays} of {limit.NeededDays} nights are only for the skill {JoinSkills(limit)}");
+            yield return $"{name}: nights {score.Nights.Count}, share {score.Nights.ShareText} ({score.NightPoints} points)"
+                         + string.Concat(reasons);
         }
 
         if (score.WeekendPoints > 0)
@@ -141,6 +173,11 @@ public static class RosterReport
             yield return $"{name}: single days {JoinDays(score.SingleDays)} ({score.SingleDayPoints} points)";
         }
     }
+
+    /// <summary>
+    /// Returns the skills of a limit as one text, with "or" between them.
+    /// </summary>
+    private static string JoinSkills(SkillLimit limit) => string.Join(" or ", limit.Skills);
 
     /// <summary>
     /// Returns the names of days as one text, with commas between them.

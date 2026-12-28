@@ -44,12 +44,16 @@ public class SimpleCommandTests
                 D day 07-15, E evening 15-23, N night 23-07
                 . free, o free as asked for, h holiday, a fixed absence
 
-                            Nights      Weekend   All shifts
-                        has  share   has  share   has  share
-                Ann       1   1.28     0   0.96     3   3.53
-                Bo        1   1.28     1   0.96     3   3.53
-                Cy        1   0.77     1   0.58     3   2.12
-                Di        1   0.66     1   0.50     2   1.82
+                        Day shifts     Evenings       Nights      Weekend   All shifts
+                        has  share   has  share   has  share   has  share   has  share
+                Ann       2   2.25     0   0.00     1   1.28     0   0.96     3   3.53
+                Bo        2   2.25     0   0.00     1   1.28     1   0.96     3   3.53
+                Cy        2   1.35     0   0.00     1   0.77     1   0.58     3   2.12
+                Di        1   1.16     0   0.00     1   0.66     1   0.50     2   1.82
+
+                Shifts that a skill keeps people from:
+                  The day shift on 1 of 7 days: every place needs the skill lead.
+                    Cannot work it then: Bo, Di
 
                 Points for missed wishes: 18 (fewer is better, 0 is perfect)
                   Days off asked for               0

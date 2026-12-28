@@ -15,7 +15,8 @@ public static class RosterSearch
     /// Returns the best roster the search finds that keeps every hard rule,
     /// or null and the shift that was hardest to fill.
     /// Rosters are ranked by the fewest broken holiday days, then by the smallest sum of each person's squared,
-    /// then by the fewest points, and last by even weeks and few changes of shift from one working day to the next.
+    /// then by the fewest points, and last by day and evening shifts close to each person's shares, even weeks
+    /// and few changes of shift from one working day to the next, weighed together.
     /// On every day, the case must need no more people than it has.
     /// </summary>
     public static (DutyRoster? Roster, (int Day, Shift Shift) HardestToFill) Find(RosterCase rosterCase)

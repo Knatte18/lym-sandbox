@@ -140,7 +140,8 @@ public static class RosterCommand
     }
 
     /// <summary>
-    /// Saves a roster that keeps every hard rule, and prints it with its shares, its points and its missed wishes.
+    /// Saves a roster that keeps every hard rule, and prints it with its shares, the shifts a skill keeps people from,
+    /// its points and its missed wishes.
     /// </summary>
     private static void SaveAndPrint(
         string rosterPath, RosterCase rosterCase, DutyRoster roster, string madeBy, TextWriter output)
@@ -153,8 +154,9 @@ public static class RosterCommand
         RosterReport.WriteTable(output, rosterCase, roster);
         output.WriteLine();
         RosterReport.WriteShares(output, rosterCase, score);
+        RosterReport.WriteSkillLimits(output, rosterCase);
         output.WriteLine();
-        RosterReport.WriteWishes(output, score);
+        RosterReport.WriteWishes(output, rosterCase, score);
         output.WriteLine();
         output.WriteLine($"Saved to {rosterPath}");
     }
@@ -170,7 +172,7 @@ public static class RosterCommand
 
         RosterReport.WriteHardRules(output, broken);
         output.WriteLine();
-        RosterReport.WriteWishes(output, new RosterScore(rosterCase, roster));
+        RosterReport.WriteWishes(output, rosterCase, new RosterScore(rosterCase, roster));
         return broken.Count == 0 ? Kept : NotKept;
     }
 }

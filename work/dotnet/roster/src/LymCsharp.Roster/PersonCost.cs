@@ -35,7 +35,8 @@ internal readonly record struct WorkDays(uint Day, uint Evening, uint Night)
 /// What a roster, or a part of one, costs.
 /// The costs of the parts add up to that of the whole, and a smaller cost is a better roster:
 /// the first number that differs decides, in the order they stand here.
-/// Unrest grows with uneven weeks and with changes of shift from one working day to the next.
+/// Unrest grows with day and evening shifts away from a person's shares, with uneven weeks,
+/// and with changes of shift from one working day to the next.
 /// </summary>
 internal readonly record struct Cost(int BrokenRules, int HolidayDays, int HolidaySquares, int Points, int Unrest)
     : IComparable<Cost>
@@ -86,6 +87,8 @@ internal sealed class PersonCost
     private readonly int[] _nightPoints;
     private readonly int[] _weekendPoints;
     private readonly int[] _shiftPoints;
+    private readonly int[] _dayShiftUnrest;
+    private readonly int[] _eveningUnrest;
 
     /// <summary>
     /// Prepares the costs of a person of a case, whose weights are given.
@@ -100,19 +103,23 @@ internal sealed class PersonCost
         _daysWithTwoNeighbors = MaskOf(days.Skip(1).SkipLast(1));
         _weeks = [.. days.Chunk(RosterDays.PerWeek).Select(MaskOf)];
         _shiftsPerWeek = person.ShiftsPerWeek;
-        _dayOffPoints = PointsByCount(count => WishPoints.ForDaysOff(count));
-        _nightPoints = PointsByCount(
-            count => WishPoints.ForNights(ShareOf(count, days.Sum(day => rosterCase.NeedOf(day, Shift.Night).People))));
-        _weekendPoints = PointsByCount(
+        _dayOffPoints = ByCount(count => WishPoints.ForDaysOff(count));
+        _nightPoints = ByCount(count => WishPoints.ForNights(ShareOf(count, PeopleNeededOn(Shift.Night))));
+        _weekendPoints = ByCount(
             count => WishPoints.ForWeekendShifts(ShareOf(count, days.Where(RosterDays.IsWeekend).Sum(PeopleNeeded))));
-        _shiftPoints = PointsByCount(count => WishPoints.ForAllShifts(ShareOf(count, days.Sum(PeopleNeeded))));
+        _shiftPoints = ByCount(count => WishPoints.ForAllShifts(ShareOf(count, days.Sum(PeopleNeeded))));
+        _dayShiftUnrest = ByCount(count => UnrestOf(ShareOf(count, PeopleNeededOn(Shift.Day))));
+        _eveningUnrest = ByCount(count => UnrestOf(ShareOf(count, PeopleNeededOn(Shift.Evening))));
 
-        // Returns the points for each number of days from none to all of them.
-        int[] PointsByCount(Func<int, long> points) =>
-            [.. Enumerable.Range(0, rosterCase.Days + 1).Select(count => (int)points(count))];
+        // Returns the cost of each number of days from none to all of them.
+        int[] ByCount(Func<int, long> cost) =>
+            [.. Enumerable.Range(0, rosterCase.Days + 1).Select(count => (int)cost(count))];
 
         // Returns the number of people the shifts of a day need together.
         int PeopleNeeded(int day) => Shifts.All.Sum(shift => rosterCase.NeedOf(day, shift).People);
+
+        // Returns the number of people one shift needs on all days together.
+        int PeopleNeededOn(Shift shift) => days.Sum(day => rosterCase.NeedOf(day, shift).People);
 
         // Returns a count of the person's shifts beside their share of the total.
         FairShare ShareOf(int count, int total) =>
@@ -140,7 +147,23 @@ internal sealed class PersonCost
                     + _weekendPoints[BitOperations.PopCount(works & _weekend)]
                     + _shiftPoints[BitOperations.PopCount(works)]
                     + (int)WishPoints.ForSingleDays(BitOperations.PopCount(singleDays)),
-            Unrest: BitOperations.PopCount(works & (works << 1) & ~sameShiftAsDayBefore) + SumSquaredWeeks(works));
+            Unrest: BitOperations.PopCount(works & (works << 1) & ~sameShiftAsDayBefore)
+                    + SumSquaredWeeks(works)
+                    + _dayShiftUnrest[BitOperations.PopCount(shifts.Day)]
+                    + _eveningUnrest[BitOperations.PopCount(shifts.Evening)]);
+    }
+
+    /// <summary>
+    /// Returns the unrest of a number of day shifts or evening shifts beside their share:
+    /// the square of the distance between them, rounded to a whole number.
+    /// Apart from the rounding, the same total distance therefore costs less when many people share it
+    /// than when one person has it all.
+    /// </summary>
+    private static long UnrestOf(FairShare shifts)
+    {
+        var distance = shifts.Count * shifts.WeightSum - shifts.Total * shifts.Weight;
+        var square = shifts.WeightSum * shifts.WeightSum;
+        return (distance * distance + square / 2) / square;
     }
 
     /// <summary>

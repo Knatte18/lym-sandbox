@@ -48,6 +48,11 @@ public sealed record FairShare(long Count, long Total, long Weight, long WeightS
     public long WholeDistance => Math.Abs(Count * WeightSum - Total * Weight) / WeightSum;
 
     /// <summary>
+    /// Whether the count is below the exact share.
+    /// </summary>
+    public bool IsBelowShare => Count * WeightSum < Total * Weight;
+
+    /// <summary>
     /// The share with two decimals, such as "4.67".
     /// </summary>
     public string ShareText

@@ -32,8 +32,13 @@ The program prints a table with one row per person and one column per day:
 | `h` | On holiday |
 | `a` | Fixed absence, such as sickness |
 
-Below the table stand each person's nights, weekend shifts and shifts in all, each beside their share,
-then the points, the broken holiday days and each missed wish.
+Below the table stand each person's day shifts, evenings, nights, weekend shifts and shifts in all,
+each beside their [share](#what-the-words-mean).
+When every place on a shift needs the same skill,
+or the skills the shift needs take up every place and nobody has two of them,
+the program then names the shift, the skills and the people who have none of them:
+they cannot work that shift on those days, which can leave them with more of the other shifts.
+Last come the points, the broken holiday days and each missed wish.
 Days are written as week and weekday, such as `W2-Wed` for Wednesday of week 2.
 
 To plan for your own people, write a case file as described under [Case files](#case-files),
@@ -54,7 +59,8 @@ Of two rosters that keep every hard rule, the better one is decided by the first
 1. fewer broken holiday days;
 2. broken holiday days spread over more people;
 3. fewer points;
-4. each person's shifts spread more evenly over the weeks, with fewer changes of shift from one working day to the next.
+4. a better balance of three things: day and evening shifts close to each person's shares,
+   shifts spread evenly over the weeks, and few changes of shift from one working day to the next.
 
 The search always does the same amount of work with the same random numbers, so the same case gives the same roster.
 It cannot prove that its roster is the best one.
@@ -129,8 +135,14 @@ and someone who is away for a week should have fewer than someone who is there a
 So the program gives each person a weight:
 their shifts per week, times the part of the roster's days on which they are neither on holiday nor absent.
 Their share of the nights is all nights, times their weight, divided by everyone's weights together.
-Weekend shifts, which start on a Saturday or a Sunday, and shifts in all are shared the same way.
+Day shifts, evenings, weekend shifts, which start on a Saturday or a Sunday, and shifts in all are shared the same way.
 A share is seldom a whole number, so only whole shifts away from it cost points: 5 nights cost nothing when the share is 4.20.
+Day shifts and evenings away from their shares cost no points,
+but among rosters that are equal up to the points, the planner prefers those that share them evenly.
+A share takes no account of skills:
+someone whom a skill keeps from nights, as described under [Plan a roster](#plan-a-roster),
+still has a share of the nights, and their missed nights cost points.
+The list of missed wishes then says how many nights are only for those skills.
 
 ## The simple method
 

@@ -4,11 +4,14 @@ namespace LymCsharp.Roster;
 
 /// <summary>
 /// The wishes of one person that a roster misses, and their points.
+/// Day and evening shifts away from their shares cost no points.
 /// </summary>
 public sealed record PersonScore(
     Person Person,
     IReadOnlyList<int> BrokenHoliday,
     IReadOnlyList<int> WorkedDaysOff,
+    FairShare DayShifts,
+    FairShare Evenings,
     FairShare Nights,
     FairShare WeekendShifts,
     FairShare AllShifts,
@@ -72,7 +75,7 @@ public sealed class RosterScore
         var weights = new Weights(rosterCase);
         var days = Enumerable.Range(0, rosterCase.Days).ToList();
         var weekend = days.Where(RosterDays.IsWeekend).ToList();
-        var totalNights = days.Sum(day => roster.PeopleOn(day, Shift.Night).Count);
+        var totals = Shifts.All.ToDictionary(shift => shift, shift => days.Sum(day => roster.PeopleOn(day, shift).Count));
         var totalWeekend = CountAll(weekend);
         var totalShifts = CountAll(days);
 
@@ -82,10 +85,9 @@ public sealed class RosterScore
                 person,
                 BrokenHoliday: [.. days.Where(day => person.Holiday.Contains(day) && roster.Works(person, day))],
                 WorkedDaysOff: [.. days.Where(day => person.DaysOff.Contains(day) && roster.Works(person, day))],
-                Nights: Share(
-                    person,
-                    count: days.Count(day => roster.PeopleOn(day, Shift.Night).Contains(person)),
-                    total: totalNights),
+                DayShifts: ShareOn(person, Shift.Day),
+                Evenings: ShareOn(person, Shift.Evening),
+                Nights: ShareOn(person, Shift.Night),
                 WeekendShifts: Share(
                     person, count: weekend.Sum(day => roster.ShiftsOf(person, day).Count), total: totalWeekend),
                 AllShifts: Share(person, count: days.Sum(day => roster.ShiftsOf(person, day).Count), total: totalShifts),
@@ -94,6 +96,10 @@ public sealed class RosterScore
 
         // Returns how many shifts people work on the days.
         int CountAll(List<int> among) => among.Sum(day => Shifts.All.Sum(shift => roster.PeopleOn(day, shift).Count));
+
+        // Returns how many times a person works one of the three shifts beside their share of the total.
+        FairShare ShareOn(Person person, Shift shift) =>
+            Share(person, count: days.Count(day => roster.PeopleOn(day, shift).Contains(person)), total: totals[shift]);
 
         // Returns a person's count of one kind of shift beside their share of the total.
         FairShare Share(Person person, int count, int total) =>

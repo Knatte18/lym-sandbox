@@ -28,9 +28,12 @@ Save rosters only under `dotnet/roster/out/`, which git ignores, never under `do
 
 ## Read the result
 
-- `plan` and `simple` print the table, each person's counts beside their shares, the points per kind of wish,
+- `plan` and `simple` print the table, each person's day shifts, evenings, nights, weekend shifts and shifts in all
+  beside their shares, the shifts a skill keeps people from when there are any, the points per kind of wish,
   the broken holiday days and the missed wishes, and then the path they saved to.
   Read the table of a planned roster as well as its points: does it look fair to the people in it?
+- `plan` on `calm` names Clara and Grete as unable to work the day shift, which needs the skill `lead` every day.
+  They have no day shifts and more evenings than the others, and the leads share the other evenings evenly.
 - `plan` on `short-staffed` breaks 4 holiday days of 4 people,
   and on `impossible` it names the night shift on Wednesday of week 2 and saves nothing.
 - `compare` prints one line per comparison case and their sum, and then whether the planned points are within the limits.

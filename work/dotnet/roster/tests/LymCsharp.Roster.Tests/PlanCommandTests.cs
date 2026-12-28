@@ -32,24 +32,70 @@ public class PlanCommandTests
         var days = saved.RootElement.GetProperty("days").EnumerateArray().ToList();
         Assert.Multiple(() =>
         {
-            Assert.That(run.Output, Does.Contain(RowOf("Ann", "1.28", "0.96", "3.53")));
-            Assert.That(run.Output, Does.Contain(RowOf("Bo", "1.28", "0.96", "3.53")));
-            Assert.That(run.Output, Does.Contain(RowOf("Cy", "0.77", "0.58", "2.12")));
-            Assert.That(run.Output, Does.Contain(RowOf("Di", "0.66", "0.50", "1.82")));
+            Assert.That(run.Output, Does.Contain(RowOf("Ann", "2.25", "1.28", "0.96", "3.53")));
+            Assert.That(run.Output, Does.Contain(RowOf("Bo", "2.25", "1.28", "0.96", "3.53")));
+            Assert.That(run.Output, Does.Contain(RowOf("Cy", "1.35", "0.77", "0.58", "2.12")));
+            Assert.That(run.Output, Does.Contain(RowOf("Di", "1.16", "0.66", "0.50", "1.82")));
         });
 
-        // Returns the line that shows the nights, weekend shifts and shifts a person has in the saved file.
-        string RowOf(string name, string nightShare, string weekendShare, string allShare)
+        // Returns the line that shows the shifts of each kind a person has in the saved file, where nobody works evenings.
+        string RowOf(string name, string dayShare, string nightShare, string weekendShare, string allShare)
         {
+            var dayShifts = days.Sum(day => CountOn(day, "D"));
             var nights = days.Sum(day => CountOn(day, "N"));
             var weekend = days.TakeLast(2).Sum(CountAll);
-            return $"\n{name,-5}{nights,6}{nightShare,7}{weekend,6}{weekendShare,7}{days.Sum(CountAll),6}{allShare,7}\n";
+            return $"\n{name,-5}{dayShifts,6}{dayShare,7}{0,6}{"0.00",7}{nights,6}{nightShare,7}"
+                   + $"{weekend,6}{weekendShare,7}{days.Sum(CountAll),6}{allShare,7}\n";
 
             int CountAll(JsonElement day) => CountOn(day, "D") + CountOn(day, "E") + CountOn(day, "N");
 
             int CountOn(JsonElement day, string shift) =>
                 day.GetProperty(shift).EnumerateArray().Count(person => person.GetString() == name);
         }
+    }
+
+    [Test]
+    public void PlanSharesDayAndEveningShiftsEvenlyAndNamesTheSkillThatKeepsPeopleFromNights()
+    {
+        string[] leads = ["Ann", "Bo", "Cy", "Di", "Eva", "Finn"];
+        string[] others = ["Gry", "Hal"];
+        var people = leads.Select(name => $$"""{ "name": "{{name}}", "contract": 5, "skills": ["lead"] }""")
+            .Concat(others.Select(name => $$"""{ "name": "{{name}}", "contract": 5 }"""));
+        var casePath = Path.Combine(_directory, "case.json");
+        File.WriteAllText(
+            casePath,
+            $$"""
+            {
+              "name": "night-leads",
+              "weeks": 4,
+              "needs": [
+                { "days": ["all"], "shift": "D", "people": 1 },
+                { "days": ["all"], "shift": "E", "people": 1 },
+                { "days": ["all"], "shift": "N", "people": 1, "skills": { "lead": 1 } }
+              ],
+              "people": [{{string.Join(",", people)}}]
+            }
+            """);
+
+        var run = ProgramRun.With("plan", casePath, _rosterPath);
+
+        Assert.That(run.ExitCode, Is.EqualTo(0));
+        using var saved = JsonDocument.Parse(File.ReadAllText(_rosterPath));
+        var days = saved.RootElement.GetProperty("days").EnumerateArray().ToList();
+        Assert.Multiple(() =>
+        {
+            foreach (var name in leads.Concat(others))
+            {
+                Assert.That(CountOf(name, "D") - CountOf(name, "E"), Is.InRange(-2, 2), name);
+            }
+
+            Assert.That(run.Output, Does.Match("night shift on 28 of 28 days: .*\\blead\\b.*\\n.*: Gry, Hal\\n"));
+            Assert.That(run.Output, Does.Match("Gry: nights 0, share 3.50 \\(15 points\\); 28 of 28 nights .*\\blead\\n"));
+        });
+
+        // Returns how many times a person works a shift in the saved file.
+        int CountOf(string name, string shift) =>
+            days.Sum(day => day.GetProperty(shift).EnumerateArray().Count(person => person.GetString() == name));
     }
 
     [TestCase(
