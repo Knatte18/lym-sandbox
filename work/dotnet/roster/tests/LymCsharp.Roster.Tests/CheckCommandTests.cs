@@ -177,6 +177,10 @@ public class CheckCommandTests
         BeforeNeed + "\"people\": 2147483647" + AfterNeed, "{\"days\":[]}", "shift \"E\" on \"W1-Tue\": \"people\" is 2147483647",
         TestName = "{m}(a need too large to add up)")]
     [TestCase(
+        BeforeNeed + "\"people\": 2.5" + AfterNeed, "{\"days\":[]}",
+        "\"people\" is 2.5, and must be a whole number, written in digits only.",
+        TestName = "{m}(a need that is not a whole number)")]
+    [TestCase(
         BeforeName + "Bo\\nEvery hard rule is kept." + AfterName, "{\"days\":[]}", "\"Bo\\nEvery hard rule is kept.\"",
         TestName = "{m}(a name with a line break)")]
     [TestCase(
@@ -192,7 +196,9 @@ public class CheckCommandTests
         "{\"name\":\"a\\nb\",\"weeks\":1,\"needs\":[],\"people\":[]}", "{\"days\":[]}", "\"a\\nb\"",
         TestName = "{m}(a case name with a line break)")]
     [TestCase(TwoWeekCase, "{\"days\":[]}", "W1-Mon to W2-Sun", TestName = "{m}(a roster without all days)")]
-    [TestCase(TwoWeekCase, "{\"days\":null}", "null", TestName = "{m}(a null)")]
+    [TestCase(
+        TwoWeekCase, "{\"days\":null}", "\"days\" is null; give it a value.",
+        TestName = "{m}(a null for a key that cannot be left out)")]
     public void CheckExitsTwoAndNamesInputItCannotRead(string? caseText, string rosterText, string named)
     {
         if (caseText is not null)

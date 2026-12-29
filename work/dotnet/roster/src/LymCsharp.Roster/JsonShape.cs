@@ -1,6 +1,5 @@
 // JsonShape.cs finds where a JSON text is not what a file format asks for, and says so in words for the user.
 
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
@@ -93,7 +92,7 @@ internal static class JsonShape
     {
         if (reader.TokenType == JsonTokenType.Null)
         {
-            return new Fault(reader.TokenStartIndex, $"{name} is null; leave it out or give it a value");
+            return new Fault(reader.TokenStartIndex, $"{name} is null; give it a value");
         }
 
         if (type == typeof(string))
@@ -129,15 +128,16 @@ internal static class JsonShape
             return new Fault(reader.TokenStartIndex, $"{name} must be a whole number, without quotes");
         }
 
-        var fits = type == typeof(int) ? reader.TryGetInt32(out _) : reader.TryGetInt64(out _);
-        var (least, most) = type == typeof(int) ? (int.MinValue, int.MaxValue) : (long.MinValue, long.MaxValue);
-        return fits
-            ? null
-            : new Fault(
-                reader.TokenStartIndex,
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"{name} is {Encoding.UTF8.GetString(reader.ValueSpan)}, and must be a whole number from {least} to {most}"));
+        if (type == typeof(int) ? reader.TryGetInt32(out _) : reader.TryGetInt64(out _))
+        {
+            return null;
+        }
+
+        var number = Encoding.UTF8.GetString(reader.ValueSpan);
+        var problem = number.AsSpan().ContainsAny(".eE") ? "and must be a whole number, written in digits only"
+            : number.StartsWith('-') ? "which is too small"
+            : "which is too large";
+        return new Fault(reader.TokenStartIndex, $"{name} is {number}, {problem}");
     }
 
     /// <summary>
@@ -186,6 +186,11 @@ internal static class JsonShape
             }
 
             reader.Read();
+            if (reader.TokenType == JsonTokenType.Null && property?.AssociatedParameter is { HasDefaultValue: true })
+            {
+                return new Fault(reader.TokenStartIndex, $"{VisibleText.Quote(key)} is null; leave it out or give it a value");
+            }
+
             var valueType = property?.PropertyType ?? type.GetGenericArguments()[1];
             if (FindValueFault(ref reader, valueType, VisibleText.Quote(key), options) is { } fault)
             {
