@@ -21,9 +21,13 @@ public class UnitRegistryTests
     }
 
     [Test]
-    public void FindThrowsForUnknownSymbol()
+    public void FindNamesTheKnownSymbolsForUnknownSymbol()
     {
-        Assert.Throws<KeyNotFoundException>(() => UnitRegistry.Find("furlong"));
+        Assert.That(
+            () => UnitRegistry.Find("furlong"),
+            Throws.TypeOf<KeyNotFoundException>()
+                .With.Message.Contains("'furlong'")
+                .And.Message.Contains("Pa, kPa, bar, psi, m, mm, ft, in, m3/s, m3/h, l/s, l/min"));
     }
 
     [TestCase(Dimension.Pressure, 4)]
