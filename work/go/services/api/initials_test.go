@@ -1,3 +1,5 @@
+// initials_test.go tests how a name is shortened to its initials.
+
 package main
 
 import "testing"
