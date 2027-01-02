@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -106,6 +107,35 @@ func TestComposeGreetingAll(t *testing.T) {
 			t.Parallel()
 			if got := ComposeGreetingAll(test.names); got != test.want {
 				t.Errorf("ComposeGreetingAll(%q) = %q, want %q", test.names, got, test.want)
+			}
+		})
+	}
+}
+
+func TestComposeGroupGreeting(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		description string
+		names       []string
+		want        string
+	}{
+		{description: "no names", names: nil, want: "Hello, world!"},
+		{description: "one name", names: []string{"Ada"}, want: "Hello, Ada!"},
+		{description: "one blank name", names: []string{" \t\n"}, want: "Hello, world!"},
+		{description: "two names", names: []string{"Ada", "Zoë"}, want: "Hello, Ada and Zoë!"},
+		{description: "three names", names: []string{"Ada", "Zoë", "Bo"}, want: "Hello, Ada, Zoë and Bo!"},
+		{description: "several names with blank ones", names: []string{"", "Ada", "Zoë", " \t\n"}, want: "Hello, world, Ada, Zoë and world!"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.description, func(t *testing.T) {
+			t.Parallel()
+			names := slices.Clone(test.names)
+			if got := ComposeGroupGreeting(names); got != test.want {
+				t.Errorf("ComposeGroupGreeting(%q) = %q, want %q", test.names, got, test.want)
+			}
+			if !slices.Equal(names, test.names) {
+				t.Errorf("ComposeGroupGreeting changed its argument to %q, want %q", names, test.names)
 			}
 		})
 	}

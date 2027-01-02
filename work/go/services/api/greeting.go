@@ -35,6 +35,23 @@ func ComposeGreetingAll(names []string) string {
 	return strings.Join(greetings, "\n")
 }
 
+// ComposeGroupGreeting returns one sentence that greets all names in order, such as "Hello, Ada, Zoë and Bo!".
+// A name that is empty or whitespace is greeted as "world", and so is an empty names.
+func ComposeGroupGreeting(names []string) string {
+	switch len(names) {
+	case 0:
+		return ComposeGreeting("")
+	case 1:
+		return ComposeGreeting(names[0])
+	}
+	greeted := make([]string, len(names))
+	for i, name := range names {
+		greeted[i] = defaultName(name)
+	}
+	last := len(greeted) - 1
+	return "Hello, " + strings.Join(greeted[:last], ", ") + " and " + greeted[last] + "!"
+}
+
 // ComposeFarewell returns a farewell for name, using "world" when name is empty or whitespace.
 func ComposeFarewell(name string) string {
 	return "Goodbye, " + defaultName(name) + "!"
