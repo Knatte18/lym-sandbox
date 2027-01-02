@@ -204,6 +204,14 @@ scheduler.ListenerManager.AddJobListener(chain);
 The links live in memory with the listener, so they are re-registered on every start, and the
 second job is fired rather than scheduled — there is no trigger to see in the store.
 
+In 4.x a job can have several follow-ups: add one link for each. They are all triggered when the first
+job completes, and may run in parallel:
+
+```csharp
+chain.AddJobChainLink(new JobKey("load"), new JobKey("report"));
+chain.AddJobChainLink(new JobKey("load"), new JobKey("notify"));
+```
+
 For anything more than that, there is no "direct" way to chain triggers with Quartz, but there are
 several ways to accomplish it without much effort. Below is an outline of a couple of approaches:
 

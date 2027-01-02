@@ -2534,6 +2534,8 @@ Each of these was a `public class` with `virtual` members in 3.x:
 `JobChainingJobListener` also changed base. It derived from `Quartz.Listener.JobListenerSupport`, which is
 gone, and implements `IJobListener` directly, so its `Name` and `JobWasExecuted` are no longer `override`s.
 A chain you customized by deriving from it becomes an `IJobListener` that holds one and forwards.
+One job can also have several follow-up jobs now: `AddJobChainLink` throws only when the same pair is added
+twice, where 3.x threw on any second link for the same first job.
 
 `RAMJobStore` is sealed too, and has its own section because it comes with a replacement seam — see
 [`RAMJobStore` is sealed](#ramjobstore-is-sealed).
