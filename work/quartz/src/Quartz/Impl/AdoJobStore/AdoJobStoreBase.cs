@@ -1,4 +1,4 @@
-﻿#region License
+#region License
 
 /*
  * All content copyright Marko Lahma, unless otherwise indicated. All rights reserved.
@@ -1766,13 +1766,13 @@ public abstract class AdoJobStoreBase : IJobStore
         CancellationToken cancellationToken)
     {
         bool deleted = await Delegate.DeleteTrigger(conn, key, cancellationToken).ConfigureAwait(false) > 0;
-        
+
         // Also clean up any fired trigger records to prevent recovery triggers from being created
         if (deleted)
         {
             await Delegate.DeleteFiredTriggers(conn, new FiredTriggerQuery { Trigger = key }, cancellationToken).ConfigureAwait(false);
         }
-        
+
         return deleted;
     }
 
@@ -3362,7 +3362,7 @@ public abstract class AdoJobStoreBase : IJobStore
                 groups.Add(key.Group);
             }
 
-            return [..groups];
+            return [.. groups];
         }
         catch (Exception e)
         {
@@ -4897,8 +4897,9 @@ public abstract class AdoJobStoreBase : IJobStore
     /// <remarks>
     /// The seam for a store whose driver reports something Quartz does not know how to read. The
     /// default answer comes from <see cref="TransientErrorDetector" />: the driver's own
-    /// <see cref="DbException.IsTransient" />, SQL Server's transient error numbers, SQLite's busy and
-    /// locked codes, and <see cref="TimeoutException" />, over the whole chain of inner exceptions.
+    /// <see cref="DbException.IsTransient" />, a SQLSTATE for a rolled back transaction, the transient
+    /// error numbers of SQL Server, Oracle and MySQL, SQLite's busy and locked codes, and
+    /// <see cref="TimeoutException" />, over the whole chain of inner exceptions.
     /// </remarks>
     /// <param name="ex">The exception to classify.</param>
     /// <returns>If the exception is identified as transient.</returns>

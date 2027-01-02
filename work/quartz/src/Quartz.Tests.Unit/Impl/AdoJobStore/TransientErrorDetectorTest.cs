@@ -68,6 +68,38 @@ public class TransientErrorDetectorTest
         TransientErrorDetector.IsTransient(new TimeoutException()).Should().BeTrue();
     }
 
+    [TestCaseSource(nameof(DriverReports))]
+    public void RolledBackTransactionIsTransientWhicheverDriverReportsIt(Exception reported, bool transient)
+    {
+        TransientErrorDetector.IsTransient(new JobPersistenceException("couldn't store trigger", reported)).Should().Be(transient);
+    }
+
+    private static IEnumerable<TestCaseData> DriverReports()
+    {
+        yield return Report("FirebirdDeadlock", new FbException { SQLSTATE = "40001" }, true);
+        yield return Report("FirebirdUniqueKeyViolation", new FbException { SQLSTATE = "23000" }, false);
+        yield return Report("FirebirdParseErrorAtColumn64", new FbException { SQLSTATE = "42000", Errors = new SqlServerErrorCollection([1, 64]) }, false);
+        yield return Report("StandardSerializationFailure", new SqlStateException("40001"), true);
+        yield return Report("StandardRollbackWithoutSubclass", new SqlStateException("40000"), true);
+        yield return Report("PostgresDeadlock", new SqlStateException("40P01"), true);
+        yield return Report("RollbackByConstraintViolation", new SqlStateException("40002"), false);
+        yield return Report("StatementCompletionUnknown", new SqlStateException("40003"), false);
+        yield return Report("OdbcDeadlock", new OdbcException("01000", "40001"), true);
+        yield return Report("OdbcConstraintViolation", new OdbcException("23000"), false);
+        yield return Report("OracleDeadlock", new OracleException(60), true);
+        yield return Report("OracleSerializationFailure", new OracleException(8177), true);
+        yield return Report("OracleRollbackByConstraintViolation", new OracleException(2091, 2290), false);
+        yield return Report("OracleObjectTooLargeSharesANumberWithSqlServer", new OracleException(64), false);
+        yield return Report("MySqlDeadlock", new MySqlException(1213), true);
+        yield return Report("MySqlDuplicateKey", new MySqlException(1062), false);
+
+        static TestCaseData Report(string name, Exception reported, bool transient)
+        {
+            return new TestCaseData(reported, transient).SetName(name + (transient ? "IsTransient" : "IsNotTransient"));
+        }
+    }
+
+    [TestCase(3960, TestName = "SqlServerSnapshotUpdateConflictIsTransient")]
     [TestCase(1205, TestName = "SqlServerDeadlockIsTransient")]
     [TestCase(40613, TestName = "SqlServerDatabaseUnavailableIsTransient")]
     [TestCase(49920, TestName = "SqlServerTooBusyIsTransient")]
@@ -162,6 +194,68 @@ public class TransientErrorDetectorTest
         public bool Transient { get; init; }
 
         public override bool IsTransient => Transient;
+    }
+
+    /// <summary>A driver exception that reports its SQLSTATE where ADO.NET has a place for it.</summary>
+    private sealed class SqlStateException : DbException
+    {
+        public SqlStateException(string sqlState) => SqlState = sqlState;
+
+        public override string SqlState { get; }
+    }
+
+    /// <summary>
+    /// Stands in for <c>FirebirdSql.Data.FirebirdClient.FbException</c>, which leaves
+    /// <see cref="DbException.SqlState" /> null and has a property of its own.
+    /// </summary>
+    private sealed class FbException : DbException
+    {
+        public string SQLSTATE { get; init; }
+
+        public SqlServerErrorCollection Errors { get; init; }
+    }
+
+    /// <summary>Stands in for <c>System.Data.Odbc.OdbcException</c>, which has a SQLSTATE on each error.</summary>
+    private sealed class OdbcException : DbException
+    {
+        public OdbcException(params string[] sqlStates)
+        {
+            Errors = Array.ConvertAll(sqlStates, sqlState => new OdbcError(sqlState));
+        }
+
+        public OdbcError[] Errors { get; }
+    }
+
+    /// <summary>
+    /// Stands in for <c>System.Data.Odbc.OdbcError</c>, which carries the SQLSTATE of one error.
+    /// </summary>
+    private sealed class OdbcError
+    {
+        public OdbcError(string sqlState) => SQLState = sqlState;
+
+        public string SQLState { get; }
+    }
+
+    /// <summary>
+    /// Stands in for <c>Oracle.ManagedDataAccess.Client.OracleException</c>, which has the shape of SQL
+    /// Server's exception and numbers of its own.
+    /// </summary>
+    private sealed class OracleException : DbException
+    {
+        public OracleException(params int[] numbers)
+        {
+            Errors = new SqlServerErrorCollection(numbers);
+        }
+
+        public SqlServerErrorCollection Errors { get; }
+    }
+
+    /// <summary>Stands in for <c>MySql.Data.MySqlClient.MySqlException</c>, which has one number and no verdict.</summary>
+    private sealed class MySqlException : DbException
+    {
+        public MySqlException(int number) => Number = number;
+
+        public int Number { get; }
     }
 
     /// <summary>

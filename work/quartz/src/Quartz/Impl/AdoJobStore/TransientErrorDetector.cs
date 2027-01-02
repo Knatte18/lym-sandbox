@@ -58,7 +58,9 @@ internal static class TransientErrorDetector
         {
             if (candidate is TimeoutException
                 || candidate is DbException { IsTransient: true }
-                || IsTransientSqlServerError(candidate)
+                || ReportsRolledBackTransaction(candidate)
+                || CarriesTransientError(candidate)
+                || IsTransientMySqlError(candidate)
                 || IsSqliteBusyOrLocked(candidate))
             {
                 return true;
@@ -69,26 +71,70 @@ internal static class TransientErrorDetector
     }
 
     /// <summary>
-    /// Reads the SQL Server error numbers off an exception and matches them against the list below.
+    /// Reports whether an exception, or one entry of its error collection, carries a SQLSTATE saying that
+    /// the database rolled the transaction back and that running it again can succeed.
     /// </summary>
-    /// <remarks>
-    /// By reflection, because Quartz references no SQL Server driver and the numbers live on
-    /// <c>SqlException.Errors[n].Number</c>, which <see cref="DbException" /> does not surface —
-    /// <see cref="DbException.SqlState" /> is null on both SqlClients. The two property lookups are
-    /// remembered per exception type, so this costs one dictionary read per error after the first.
-    /// Not narrowed to <see cref="DbException" />: the shape is what is recognised, and a driver or a
-    /// wrapper Quartz has never heard of that reports errors this way is recognised as it always was.
-    /// </remarks>
-    private static bool IsTransientSqlServerError(Exception exception)
+    private static bool ReportsRolledBackTransaction(object source)
     {
+        // Firebird's driver leaves DbException.SqlState null and spells its own property SQLSTATE, and
+        // ODBC has SQLState on each error. A type can have two of these, so every spelling is read.
+        PropertyInfo[] properties = sqlStateProperties.GetOrAdd(
+            source.GetType(),
+            static type => Array.FindAll(
+                type.GetProperties(BindingFlags.Instance | BindingFlags.Public),
+                static property => property.Name.Equals(nameof(DbException.SqlState), StringComparison.OrdinalIgnoreCase)));
+
+        foreach (PropertyInfo property in properties)
+        {
+            if (property.GetValue(source) is string sqlState && IsRolledBackSqlState(sqlState))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static readonly ConcurrentDictionary<Type, PropertyInfo[]> sqlStateProperties = new();
+
+    /// <summary>
+    /// Reports whether a SQLSTATE stands for a rolled back transaction that can succeed when it is run again.
+    /// </summary>
+    private static bool IsRolledBackSqlState(string sqlState)
+    {
+        // Not the whole of class 40: 40002 is a constraint violation, which fails again, and 40003
+        // leaves open whether the statement completed, so running it again could do the work twice.
+        return sqlState
+            is "40000" // transaction rollback, no subclass
+            or "40001" // serialization failure, which most databases also report for a deadlock
+            or "40P01"; // PostgreSQL: deadlock detected
+    }
+
+    /// <summary>
+    /// Reports whether any entry of an exception's error collection describes a transient failure.
+    /// Any exception with such a collection counts, whether or not it is a <see cref="DbException" />.
+    /// </summary>
+    private static bool CarriesTransientError(Exception exception)
+    {
+        // By reflection, because Quartz references no database driver and the numbers live on
+        // SqlException.Errors[n].Number, which DbException does not surface: DbException.SqlState is
+        // null on both SqlClients and on Oracle's driver. The property lookups are remembered per type,
+        // so this costs a few dictionary reads per error after the first.
+        Type exceptionType = exception.GetType();
         PropertyInfo? errorsProperty = errorsProperties.GetOrAdd(
-            exception.GetType(),
+            exceptionType,
             static type => type.GetProperty("Errors", BindingFlags.Instance | BindingFlags.Public));
 
         if (errorsProperty?.GetValue(exception) is not IEnumerable errors)
         {
             return false;
         }
+
+        // Oracle numbers its errors in the same range as SQL Server, with other meanings: 64 is a
+        // dropped connection on SQL Server and an object too large to allocate on Oracle. Firebird's
+        // collection also holds numeric message arguments, such as a line and a column.
+        bool isOracle = exceptionType.Name is "OracleException";
+        bool isFirebird = exceptionType.Name is "FbException";
 
         // https://docs.microsoft.com/en-us/dotnet/api/system.data.sqlclient.sqlexception
         // "SqlException always contains at least one instance of SqlError"
@@ -99,17 +145,62 @@ internal static class TransientErrorDetector
                 continue;
             }
 
-            PropertyInfo? numberProperty = numberProperties.GetOrAdd(
-                error.GetType(),
-                static type => type.GetProperty("Number", BindingFlags.Instance | BindingFlags.Public));
+            if (ReportsRolledBackTransaction(error))
+            {
+                return true;
+            }
 
-            if (numberProperty?.GetValue(error) is int errorNumber && IsTransientSqlServerErrorNumber(errorNumber))
+            if (!isFirebird
+                && ReadNumber(error) is int errorNumber
+                && (isOracle ? IsTransientOracleErrorNumber(errorNumber) : IsTransientSqlServerErrorNumber(errorNumber)))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Returns the value of the <c>Number</c> property of an exception or error, or
+    /// <see langword="null" /> when it has no such integer.
+    /// </summary>
+    private static int? ReadNumber(object source)
+    {
+        PropertyInfo? numberProperty = numberProperties.GetOrAdd(
+            source.GetType(),
+            static type => type.GetProperty("Number", BindingFlags.Instance | BindingFlags.Public));
+
+        return numberProperty?.GetValue(source) as int?;
+    }
+
+    /// <summary>
+    /// Reports whether an Oracle error number stands for a failure that can succeed when it is run again.
+    /// </summary>
+    private static bool IsTransientOracleErrorNumber(int errorNumber)
+    {
+        // Not ORA-02091, "transaction rolled back": it also heads the report of a deferred constraint
+        // that failed at commit, which fails again.
+        return errorNumber
+            is 20 // ORA-00020: maximum number of processes exceeded
+            or 60 // ORA-00060: deadlock detected while waiting for resource
+            or 4020 // ORA-04020: deadlock detected while trying to lock object
+            or 8177; // ORA-08177: can't serialize access for this transaction
+    }
+
+    /// <summary>
+    /// Reports whether the exception is a MySQL error whose number stands for a failure that can succeed
+    /// when it is run again.
+    /// </summary>
+    private static bool IsTransientMySqlError(Exception exception)
+    {
+        // MySql.Data and MySqlConnector share the type name, and only the second is known to give a
+        // verdict of its own through DbException.IsTransient.
+        return exception.GetType().Name is "MySqlException"
+            && ReadNumber(exception)
+                is 1205 // ER_LOCK_WAIT_TIMEOUT
+                or 1213 // ER_LOCK_DEADLOCK
+                or 3101; // ER_TRANSACTION_ROLLBACK_DURING_COMMIT
     }
 
     private static readonly ConcurrentDictionary<Type, PropertyInfo?> errorsProperties = new();
@@ -193,6 +284,9 @@ internal static class TransientErrorDetector
             // A transport-level error has occurred when receiving results from the server.
             // An established connection was aborted by the software in your host machine.
             case 10053:
+            // SQL Error Code: 3960
+            // Snapshot isolation transaction aborted due to update conflict. Retry the transaction.
+            case 3960:
             // SQL Error Code: 1205
             // Deadlock
             case 1205:
@@ -226,10 +320,10 @@ internal static class TransientErrorDetector
             // Server is configured to allow remote connections. (provider: TCP Provider, error: 0 - No such host is known.)
             case 11001:
                 return true;
-                // This exception can be thrown even if the operation completed succesfully, so it's safer to let the application fail.
-                // DBNETLIB Error Code: -2
-                // Timeout expired. The timeout period elapsed prior to completion of the operation or the server is not responding. The statement has been terminated.
-                //case -2:
+            // This exception can be thrown even if the operation completed succesfully, so it's safer to let the application fail.
+            // DBNETLIB Error Code: -2
+            // Timeout expired. The timeout period elapsed prior to completion of the operation or the server is not responding. The statement has been terminated.
+            //case -2:
             default:
                 return false;
         }
