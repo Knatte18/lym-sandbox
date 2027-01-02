@@ -67,6 +67,8 @@ internal class XmlSchedulingDataProcessor
     // scheduling commands
     private readonly List<IJobDetail> loadedJobs = new List<IJobDetail>();
     private readonly List<ITrigger> loadedTriggers = new List<ITrigger>();
+    private readonly HashSet<JobKey> loadedJobKeys = new HashSet<JobKey>();
+    private readonly HashSet<TriggerKey> loadedTriggerKeys = new HashSet<TriggerKey>();
 
     // directives
     private readonly List<Exception> validationExceptions = new List<Exception>();
@@ -206,6 +208,8 @@ internal class XmlSchedulingDataProcessor
 
         loadedJobs.Clear();
         loadedTriggers.Clear();
+        loadedJobKeys.Clear();
+        loadedTriggerKeys.Clear();
     }
 
     protected virtual void ProcessInternal(string xml)
@@ -448,13 +452,29 @@ internal class XmlSchedulingDataProcessor
         }
     }
 
+    /// <summary>
+    /// Adds a job to the loaded scheduling data, in which each job key may be declared only once.
+    /// </summary>
     protected virtual void AddJobToSchedule(IJobDetail job)
     {
+        if (!loadedJobKeys.Add(job.Key))
+        {
+            Throw.SchedulerConfigException($"Job '{job.Key}' is declared more than once in the same scheduling data.");
+        }
+
         loadedJobs.Add(job);
     }
 
+    /// <summary>
+    /// Adds a trigger to the loaded scheduling data, in which each trigger key may be declared only once.
+    /// </summary>
     protected virtual void AddTriggerToSchedule(IMutableTrigger trigger)
     {
+        if (!loadedTriggerKeys.Add(trigger.Key))
+        {
+            Throw.SchedulerConfigException($"Trigger '{trigger.Key}' is declared more than once in the same scheduling data.");
+        }
+
         loadedTriggers.Add(trigger);
     }
 

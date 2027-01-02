@@ -2486,7 +2486,17 @@ read. Only two failures report differently:
 
 A schema violation still throws `SchedulingDataValidationException` carrying every error found, and
 `XmlSchedulingDataProcessorPlugin` still wraps whatever surfaces in a `SchedulerException`, so a
-plugin-based setup sees no change at all.
+plugin-based setup sees no change from either of them.
+
+**A scheduling data file that declares the same job key or trigger key twice is rejected**, in XML and in
+JSON, with a `SchedulerConfigException` naming the key.
+Both file plugins wrap it in a `SchedulerException`,
+and unless `FailOnSchedulingError` is set they log it and tell the scheduler listeners instead of throwing,
+so the scheduler starts with nothing from that file applied.
+Before, the last definition silently replaced
+the earlier one. The file is rejected whatever its overwrite and ignore-duplicates directives say, and before
+anything in it is applied: those directives are about what the scheduler already holds. Loading
+several files that share a key still works as it did.
 
 ### The shipped plugins are sealed
 

@@ -54,7 +54,7 @@
     </trigger>
     <trigger>
       <cron>
-        <name>cronName</name>
+        <name>cronName2</name>
         <group>cronGroup</group>
         <job-name>jobName1</job-name>
         <job-group>jobGroup1</job-group>

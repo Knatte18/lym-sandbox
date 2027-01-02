@@ -19,6 +19,7 @@
 
 #endregion
 
+using System.Collections.Specialized;
 using System.Text;
 
 using FakeItEasy;
@@ -1478,6 +1479,97 @@ public class XmlSchedulingDataProcessorTest
 
         await act.Should().ThrowAsync<SchedulerException>()
             .WithMessage("*must be durable*");
+    }
+
+    [TestCase("job2", "trigger1", "Trigger 'DEFAULT.trigger1'")]
+    [TestCase("job1", "trigger2", "Job 'DEFAULT.job1'")]
+    public async Task KeyDeclaredTwiceInOneDocumentIsRejectedBeforeTheSchedulerIsTouched(
+        string secondJob,
+        string secondTrigger,
+        string expectedKey)
+    {
+        IScheduler scheduler = CreateFakeScheduler();
+        TestProcessor processor = CreateProcessor();
+
+        Func<Task> act = async () => await processor.ProcessStreamAndScheduleJobs(ToStream(Document($"""
+            <pre-processing-commands>
+              <delete-jobs-in-group>*</delete-jobs-in-group>
+            </pre-processing-commands>
+            <processing-directives>
+              <overwrite-existing-data>false</overwrite-existing-data>
+              <ignore-duplicates>true</ignore-duplicates>
+            </processing-directives>
+            <schedule>
+              <job>
+                <name>job1</name>
+                <job-type>{JobType}</job-type>
+              </job>
+              <trigger>
+                <cron>
+                  <name>trigger1</name>
+                  <job-name>job1</job-name>
+                  <cron-expression>0 0 12 * * ?</cron-expression>
+                </cron>
+              </trigger>
+            </schedule>
+            <schedule>
+              <job>
+                <name>{secondJob}</name>
+                <group>DEFAULT</group>
+                <job-type>{JobType}</job-type>
+              </job>
+              <trigger>
+                <cron>
+                  <name>{secondTrigger}</name>
+                  <group>DEFAULT</group>
+                  <job-name>{secondJob}</job-name>
+                  <cron-expression>0 0 13 * * ?</cron-expression>
+                </cron>
+              </trigger>
+            </schedule>
+            """)), scheduler);
+
+        await act.Should().ThrowAsync<SchedulerConfigException>().WithMessage($"*{expectedKey}*");
+        A.CallTo(scheduler).MustNotHaveHappened();
+    }
+
+    [Test]
+    public async Task LaterDocumentMayRepeatTheKeysOfAnEarlierOneAndReplacesItsTrigger()
+    {
+        IScheduler scheduler = await QuartzSchedulerBuilder.Create()
+            .UseProperties(new NameValueCollection
+            {
+                ["quartz.scheduler.instanceName"] = "XmlLaterDocument_" + Guid.NewGuid().ToString("N")
+            })
+            .BuildScheduler();
+        try
+        {
+            TestProcessor processor = CreateProcessor();
+            foreach (string cronExpression in new[] { "0 0 12 * * ?", "0 0 13 * * ?" })
+            {
+                await processor.ProcessStreamAndScheduleJobs(ToStream(Document($"""
+                    <schedule>
+                      {Job}
+                      <trigger>
+                        <cron>
+                          <name>trigger1</name>
+                          <job-name>job1</job-name>
+                          <job-group>group1</job-group>
+                          <cron-expression>{cronExpression}</cron-expression>
+                        </cron>
+                      </trigger>
+                    </schedule>
+                    """)), scheduler);
+            }
+
+            ITrigger trigger = await scheduler.GetTrigger(new TriggerKey("trigger1"));
+            trigger.Should().BeAssignableTo<ICronTrigger>()
+                .Which.CronExpressionString.Should().Be("0 0 13 * * ?");
+        }
+        finally
+        {
+            await scheduler.Shutdown(waitForJobsToComplete: false);
+        }
     }
 
     private static JobHeader JobHeaderFor(string name, string group)

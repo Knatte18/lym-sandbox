@@ -268,6 +268,31 @@ public class JsonSchedulingDataProcessorTest
         act.Should().Throw<SchedulerConfigException>().WithMessage("*mutually exclusive*");
     }
 
+    [TestCase("job2", "trigger1", "Trigger 'DEFAULT.trigger1'")]
+    [TestCase("job1", "trigger2", "Job 'DEFAULT.job1'")]
+    public void KeyDeclaredTwiceInOneFile_Throws(string secondJob, string secondTrigger, string expectedKey)
+    {
+        string json = $$"""
+        {
+            "ProcessingDirectives": { "OverwriteExistingData": false, "IgnoreDuplicates": true },
+            "Schedule": {
+                "Jobs": [
+                    { "Name": "job1", "JobType": "Quartz.Jobs.NativeJob, Quartz.Jobs" },
+                    { "Name": "{{secondJob}}", "Group": "DEFAULT", "JobType": "Quartz.Jobs.NativeJob, Quartz.Jobs" }
+                ],
+                "Triggers": [
+                    { "Name": "trigger1", "JobName": "job1", "Cron": { "Expression": "0 0 12 * * ?" } },
+                    { "Name": "{{secondTrigger}}", "Group": "DEFAULT", "JobName": "{{secondJob}}", "Cron": { "Expression": "0 0 13 * * ?" } }
+                ]
+            }
+        }
+        """;
+
+        JsonSchedulingDataProcessor processor = CreateProcessor();
+        Action act = () => processor.ProcessJsonContent(json);
+        act.Should().Throw<SchedulerConfigException>().WithMessage($"*{expectedKey}*");
+    }
+
     [Test]
     public void NullJsonContent_Throws()
     {

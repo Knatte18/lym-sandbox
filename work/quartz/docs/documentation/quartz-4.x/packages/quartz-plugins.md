@@ -170,6 +170,8 @@ services.AddQuartz(q =>
 ```
 <!-- endSnippet -->
 
+A file that declares the same job key or trigger key twice is rejected with an error that names the key. Several files may share a key: the one loaded last applies, unless its processing directives say otherwise.
+
 ::: warning
 The periodically scanning of files for changes is not currently supported in a clustered environment.
 :::

@@ -350,3 +350,5 @@ Commands executed before scheduling. All fields are optional:
 | `OverwriteExistingData` | `true` | Replace existing jobs/triggers with the same identity. |
 | `IgnoreDuplicates` | `false` | When `OverwriteExistingData` is `false`, silently skip duplicates instead of erroring. |
 | `ScheduleTriggerRelativeToReplacedTrigger` | `false` | Adjust new trigger timing based on old trigger's last fire time. |
+
+These directives are about jobs and triggers the scheduler already holds. A standalone file that declares the same job key or trigger key twice is always rejected, with an error that names the key.
