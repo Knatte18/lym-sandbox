@@ -1,3 +1,5 @@
+// wrap_test.go tests how a text is broken into lines, with worked examples and with generated texts.
+
 package main
 
 import (
