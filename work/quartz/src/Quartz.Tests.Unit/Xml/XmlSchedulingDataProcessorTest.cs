@@ -19,6 +19,7 @@
 
 #endregion
 
+using System.Collections.Concurrent;
 using System.Collections.Specialized;
 using System.Text;
 
@@ -1437,6 +1438,101 @@ public class XmlSchedulingDataProcessorTest
                 A<ITrigger>.That.Matches(t => t.Key == new TriggerKey("trigger1", TriggerKey.DefaultGroup)),
                 A<CancellationToken>._))
             .MustHaveHappenedOnceExactly();
+    }
+
+    [TestCase("durableJob", "job1")]
+    [TestCase("job1", "durableJob")]
+    public async Task TheLastDefinitionOfATriggerKeyRepeatedInContainerConfigurationIsTheOneStored(string firstJob, string lastJob)
+    {
+        QuartzSchedulerBuilder builder = QuartzSchedulerBuilder.Create();
+        builder.AddJob<Quartz.Jobs.NoOpJob>(j => j.WithIdentity("durableJob").StoreDurably());
+        builder.AddJob<Quartz.Jobs.NoOpJob>(j => j.WithIdentity("job1"));
+        foreach ((string jobName, string description) in new[] { (firstJob, "earlier"), (lastJob, "last") })
+        {
+            builder.AddTrigger<Quartz.Jobs.NoOpJob>(t => t
+                .WithIdentity("repeated")
+                .WithDescription(description)
+                .ForJob(jobName)
+                .WithSchedule(SimpleScheduleBuilder.Create().WithInterval(TimeSpan.FromHours(1)).RepeatForever()));
+        }
+
+        IScheduler scheduler = await builder.BuildScheduler();
+        try
+        {
+            ITrigger stored = await scheduler.GetTrigger(new TriggerKey("repeated"));
+            stored.Description.Should().Be("last");
+        }
+        finally
+        {
+            await scheduler.Shutdown();
+        }
+    }
+
+    [Test]
+    public async Task EveryRepeatingTriggerThatStartsNowFiresOnceAtItsStart()
+    {
+        IScheduler scheduler = await QuartzSchedulerBuilder.Create().BuildScheduler();
+        try
+        {
+            FiringRecorder recorder = new FiringRecorder();
+            scheduler.ListenerManager.AddSchedulerListener(recorder);
+            scheduler.ListenerManager.AddTriggerListener(recorder);
+            await scheduler.AddJob(JobBuilder.Create<Quartz.Jobs.NoOpJob>().WithIdentity("storedJob").StoreDurably().Build());
+            await scheduler.Start();
+
+            await CreateProcessor().ProcessStreamAndScheduleJobs(ToStream(Document($"""
+                <schedule>
+                  {Job}
+                  {HourlyTrigger("first", "job1", "group1")}
+                  {HourlyTrigger("second", "job1", "group1")}
+                  {HourlyTrigger("withoutItsJob", "storedJob", JobKey.DefaultGroup)}
+                </schedule>
+                """)), scheduler);
+
+            recorder.Fired.Should().Equal("first", "second", "withoutItsJob");
+        }
+        finally
+        {
+            await scheduler.Shutdown();
+        }
+    }
+
+    private static string HourlyTrigger(string name, string jobName, string jobGroup)
+    {
+        return $"""
+                <trigger>
+                  <simple>
+                    <name>{name}</name>
+                    <job-name>{jobName}</job-name>
+                    <job-group>{jobGroup}</job-group>
+                    <repeat-count>-1</repeat-count>
+                    <repeat-interval>3600000</repeat-interval>
+                  </simple>
+                </trigger>
+                """;
+    }
+
+    /// <summary>
+    /// Records the names of the triggers that fire, in order, and holds up each scheduling call until its trigger
+    /// has fired, so that scheduling a trigger again always shows as another firing.
+    /// </summary>
+    private sealed class FiringRecorder : ISchedulerListener, ITriggerListener
+    {
+        private readonly SemaphoreSlim firing = new SemaphoreSlim(0);
+
+        public ConcurrentQueue<string> Fired { get; } = new ConcurrentQueue<string>();
+
+        public async ValueTask JobScheduled(ITrigger trigger, CancellationToken cancellationToken = default)
+        {
+            await firing.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+        }
+
+        public ValueTask TriggerFired(ITrigger trigger, IJobExecutionContext context, CancellationToken cancellationToken = default)
+        {
+            Fired.Enqueue(trigger.Key.Name);
+            firing.Release();
+            return default;
+        }
     }
 
     [Test]

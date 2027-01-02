@@ -92,7 +92,7 @@ public class XmlSchedulingDataProcessorTest
 
         await processor.ScheduleJobs(mockScheduler);
 
-        A.CallTo(() => mockScheduler.ScheduleJob(A<ITrigger>.That.Not.IsNull(), A<CancellationToken>._)).MustHaveHappened(7, Times.Exactly);
+        A.CallTo(() => mockScheduler.ScheduleJob(A<ITrigger>.That.Not.IsNull(), A<CancellationToken>._)).MustHaveHappened(4, Times.Exactly);
     }
 
     [Test]
@@ -294,8 +294,10 @@ public class XmlSchedulingDataProcessorTest
 
         await processor.ScheduleJobs(mockScheduler);
 
-        A.CallTo(() => mockScheduler.ScheduleJob(A<IJobDetail>.That.Matches(p => p.Key.Name == "sched2_job"), A<ITrigger>.Ignored, A<CancellationToken>._));
-        A.CallTo(() => mockScheduler.ScheduleJob(A<ITrigger>.That.Matches(p => p.Key.Name == "sched2_trig"), A<CancellationToken>._)).MustHaveHappened();
+        A.CallTo(() => mockScheduler.ScheduleJob(
+            A<IJobDetail>.That.Matches(p => p.Key.Name == "sched2_job"),
+            A<ITrigger>.That.Matches(p => p.Key.Name == "sched2_trig"),
+            A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
 
     [Test]

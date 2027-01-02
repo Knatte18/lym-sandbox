@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Quartz.Configuration;
@@ -618,6 +618,50 @@ public class ServiceCollectionExtensionsTests
             .Which.Key.Should().Be(new JobKey("theJob", "jobs"));
         provider.ScheduledTriggers().Should().ContainSingle()
             .Which.JobKey.Should().Be(new JobKey("theJob", "jobs"));
+    }
+
+    [Test]
+    public async Task ScheduleJob_WithARepeatingTriggerThatStartsNow_ShouldScheduleItOnce()
+    {
+        ScheduledTriggerRecorder listener = new ScheduledTriggerRecorder();
+        ServiceCollection services = new ServiceCollection();
+        services.AddQuartz(q =>
+        {
+            q.ConfigureScheduler(options => options.InstanceName = "schedules-each-trigger-once");
+            q.AddSchedulerListener(listener);
+            q.AddJob<DummyJob>(j => j.WithIdentity("durable").StoreDurably());
+            q.AddTrigger<DummyJob>(t => t.WithIdentity("separate").ForJob("durable").StartNow());
+            q.ScheduleJob<DummyJob>(t => t
+                .WithIdentity("together")
+                .StartNow()
+                .WithSchedule(SimpleScheduleBuilder.Create().WithInterval(TimeSpan.FromHours(1)).RepeatForever()));
+        });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        IScheduler scheduler = await provider.GetRequiredService<ISchedulerFactory>().GetScheduler();
+        try
+        {
+            listener.Scheduled.Should().BeEquivalentTo(["separate", "together"],
+                "scheduling a trigger again replaces it, and the replacement starts anew");
+        }
+        finally
+        {
+            await scheduler.Shutdown();
+        }
+    }
+
+    /// <summary>
+    /// Records the name of a trigger each time one is scheduled.
+    /// </summary>
+    private sealed class ScheduledTriggerRecorder : ISchedulerListener
+    {
+        public List<string> Scheduled { get; } = [];
+
+        public ValueTask JobScheduled(ITrigger trigger, CancellationToken cancellationToken = default)
+        {
+            Scheduled.Add(trigger.Key.Name);
+            return default;
+        }
     }
 
     [Test]

@@ -676,6 +676,12 @@ internal class XmlSchedulingDataProcessor
 
         Dictionary<JobKey, List<IMutableTrigger>> triggersByFQJobName = BuildTriggersByFullyQualifiedJobNameMap(triggers);
 
+        HashSet<ITrigger> handledTriggers = new HashSet<ITrigger>();
+
+        // Every definition of a repeated key is applied again in data order,
+        // so that with overwrite on, the schedule of the last one is stored.
+        HashSet<TriggerKey> repeatedKeys = triggers.GroupBy(x => x.Key).Where(x => x.Count() > 1).Select(x => x.Key).ToHashSet();
+
         // add each job, and it's associated triggers
         while (jobs.Count > 0)
         {
@@ -783,6 +789,7 @@ internal class XmlSchedulingDataProcessor
                         else if (IgnoreDuplicates)
                         {
                             logger.LogInformation("Not overwriting existing trigger: {Key}", dupeT.Key);
+                            handledTriggers.Add(trigger);
                             continue; // just ignore the trigger (and possibly job)
                         }
                         else
@@ -795,7 +802,11 @@ internal class XmlSchedulingDataProcessor
                             ReportDuplicateTrigger(trigger);
                         }
 
-                        await DoRescheduleJob(scheduler, trigger, dupeT, cancellationToken).ConfigureAwait(false);
+                        // A null result means the stored trigger is gone and nothing was scheduled, so the trigger stays unhandled.
+                        if (await DoRescheduleJob(scheduler, trigger, dupeT, cancellationToken).ConfigureAwait(false) is not null)
+                        {
+                            handledTriggers.Add(trigger);
+                        }
                     }
                     else
                     {
@@ -815,6 +826,8 @@ internal class XmlSchedulingDataProcessor
                             {
                                 await scheduler.ScheduleJob(trigger, cancellationToken).ConfigureAwait(false);
                             }
+
+                            handledTriggers.Add(trigger);
                         }
                         catch (ObjectAlreadyExistsException)
                         {
@@ -827,16 +840,24 @@ internal class XmlSchedulingDataProcessor
 
                             // Let's try one more time as reschedule.
                             var oldTrigger = await scheduler.GetTrigger(trigger.Key, cancellationToken).ConfigureAwait(false);
-                            await DoRescheduleJob(scheduler, trigger, oldTrigger, cancellationToken).ConfigureAwait(false);
+                            if (await DoRescheduleJob(scheduler, trigger, oldTrigger, cancellationToken).ConfigureAwait(false) is not null)
+                            {
+                                handledTriggers.Add(trigger);
+                            }
                         }
                     }
                 }
             }
         }
 
-        // add triggers that weren't associated with a new job... (those we already handled were removed above)
+        // add the triggers that the job loop did not handle, and every definition of a repeated key
         foreach (IMutableTrigger trigger in triggers)
         {
+            if (handledTriggers.Contains(trigger) && !repeatedKeys.Contains(trigger.Key))
+            {
+                continue;
+            }
+
             ITrigger? dupeT = await scheduler.GetTrigger(trigger.Key, cancellationToken).ConfigureAwait(false);
             if (dupeT is not null)
             {
