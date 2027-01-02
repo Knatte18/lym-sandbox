@@ -176,10 +176,14 @@ while a firing is only `Acquired` — the job is not loaded until it starts.
 
 ### Bulk members
 
-Many key-set members — `PauseJobs(keys)`, `ResumeTriggers(keys)`, `DeleteJobs(keys)` and so on — have
-default interface implementations that loop the single-key member. Correct for any store, and one lock
-or round trip per key. Override the ones your store can do in one pass, and keep the default for the
-rest.
+The key-set pause, resume and error-state reset members — `PauseJobs(keys)`, `ResumeTriggers(keys)` and
+so on — have default interface implementations that loop the single-key member. Correct for any store,
+and one lock or round trip per key. Override the ones your store can do in one pass, and keep the
+default for the rest.
+
+`DeleteJobs(keys)` and `DeleteTriggers(keys)` have no default. Like the others they answer with the keys
+they applied to, in the order given: leave out a key that names nothing. The scheduler raises
+`JobDeleted` and `JobUnscheduled` for exactly the keys you return.
 
 ### Two properties that are answers, not settings
 

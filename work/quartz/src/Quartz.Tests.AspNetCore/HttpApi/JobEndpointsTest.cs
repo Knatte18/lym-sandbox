@@ -487,10 +487,11 @@ public class JobEndpointsTest : WebApiTest
     [Test]
     public async Task DeleteJobsShouldWork()
     {
-        A.CallTo(() => FakeScheduler.DeleteJobs(A<IReadOnlyCollection<JobKey>>._, A<CancellationToken>._)).Returns(true);
+        A.CallTo(() => FakeScheduler.DeleteJobs(A<IReadOnlyCollection<JobKey>>._, A<CancellationToken>._))
+            .Returns(new List<JobKey> { jobKeyTwo });
 
-        var result = await HttpScheduler.DeleteJobs([jobKeyOne, jobKeyTwo]);
-        result.Should().BeTrue();
+        List<JobKey> deleted = await HttpScheduler.DeleteJobs([jobKeyOne, jobKeyTwo]);
+        deleted.Should().Equal([jobKeyTwo]);
 
         A.CallTo(() => FakeScheduler.DeleteJobs(A<IReadOnlyCollection<JobKey>>._, A<CancellationToken>._))
             .WhenArgumentsMatch((IReadOnlyCollection<JobKey> jobKeys, CancellationToken _) => jobKeys.Contains(jobKeyOne) && jobKeys.Contains(jobKeyTwo))

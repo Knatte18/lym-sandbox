@@ -30,7 +30,7 @@ using Quartz.Listeners;
 namespace Quartz.Tests.Unit.Core;
 
 /// <summary>
-/// What a key-set pause, resume or error-state reset tells the outside world.
+/// What a key-set pause, resume, error-state reset, delete or unschedule tells the outside world.
 /// </summary>
 /// <remarks>
 /// The answers themselves belong to the job store contract; what belongs here is the part only the
@@ -143,6 +143,30 @@ public class BulkPauseResumeTest
     }
 
     [Test]
+    public async Task DeletingASetOfJobsOrTriggersAnswersWithAndRaisesOneEventPerRemovedKey()
+    {
+        JobKey firstJob = await AddDurableJob("first-durable");
+        await Schedule("scheduled");
+        JobKey secondJob = new JobKey("scheduled", "jobs");
+        JobKey missingJob = new JobKey("missing", "nowhere");
+
+        List<JobKey> deleted = await scheduler.DeleteJobs([firstJob, missingJob, secondJob]);
+
+        deleted.Should().Equal([firstJob, secondJob]);
+        listener.DeletedJobs.Should().Equal([firstJob, secondJob],
+            "a job that was never there must not be reported as deleted");
+
+        TriggerKey firstTrigger = await Schedule("first");
+        TriggerKey secondTrigger = await Schedule("second");
+        TriggerKey missingTrigger = new TriggerKey("missing", "nowhere");
+
+        List<TriggerKey> unscheduled = await scheduler.UnscheduleJobs([firstTrigger, missingTrigger, secondTrigger]);
+
+        unscheduled.Should().Equal([firstTrigger, secondTrigger]);
+        listener.UnscheduledTriggers.Should().BeEquivalentTo([firstTrigger, secondTrigger]);
+    }
+
+    [Test]
     public async Task AKeySetThatMovedNothingRaisesNothing()
     {
         TriggerKey missing = new TriggerKey("missing", "nowhere");
@@ -174,6 +198,13 @@ public class BulkPauseResumeTest
     {
         Func<Task> pausingNothing = async () => await scheduler.PauseTriggers((IReadOnlyCollection<TriggerKey>) null!);
         await pausingNothing.Should().ThrowAsync<ArgumentNullException>();
+    }
+
+    private async Task<JobKey> AddDurableJob(string name)
+    {
+        IJobDetail job = JobBuilder.Create<NoOpBulkJob>().WithIdentity(name, "jobs").StoreDurably().Build();
+        await scheduler.AddJob(job);
+        return job.Key;
     }
 
     private async Task<TriggerKey> Schedule(string name)
@@ -261,6 +292,8 @@ public class BulkPauseResumeTest
         public List<TriggerKey> ResumedTriggers { get; } = [];
         public List<JobKey> PausedJobs { get; } = [];
         public List<JobKey> ResumedJobs { get; } = [];
+        public List<JobKey> DeletedJobs { get; } = [];
+        public List<TriggerKey> UnscheduledTriggers { get; } = [];
         public List<string?> PausedTriggerGroups { get; } = [];
         public List<string?> ResumedTriggerGroups { get; } = [];
         public List<string?> PausedJobGroups { get; } = [];
@@ -272,10 +305,24 @@ public class BulkPauseResumeTest
             ResumedTriggers.Clear();
             PausedJobs.Clear();
             ResumedJobs.Clear();
+            DeletedJobs.Clear();
+            UnscheduledTriggers.Clear();
             PausedTriggerGroups.Clear();
             ResumedTriggerGroups.Clear();
             PausedJobGroups.Clear();
             ResumedJobGroups.Clear();
+        }
+
+        public ValueTask JobDeleted(JobKey jobKey, CancellationToken cancellationToken = default)
+        {
+            DeletedJobs.Add(jobKey);
+            return default;
+        }
+
+        public ValueTask JobUnscheduled(TriggerKey triggerKey, CancellationToken cancellationToken = default)
+        {
+            UnscheduledTriggers.Add(triggerKey);
+            return default;
         }
 
         public ValueTask TriggerPaused(TriggerKey triggerKey, CancellationToken cancellationToken = default)

@@ -275,8 +275,10 @@ public class WireFormatSnapshotTest : WebApiTest
             .Returns(new List<JobKey> { existingJob });
         A.CallTo(() => FakeScheduler.DeleteJob(existingJob, A<CancellationToken>._)).Returns(true);
         A.CallTo(() => FakeScheduler.DeleteJob(missingJob, A<CancellationToken>._)).Returns(false);
-        A.CallTo(() => FakeScheduler.DeleteJobs(A<IReadOnlyCollection<JobKey>>._, A<CancellationToken>._)).Returns(false);
-        A.CallTo(() => FakeScheduler.UnscheduleJobs(A<IReadOnlyCollection<TriggerKey>>._, A<CancellationToken>._)).Returns(true);
+        A.CallTo(() => FakeScheduler.DeleteJobs(A<IReadOnlyCollection<JobKey>>._, A<CancellationToken>._))
+            .Returns(new List<JobKey> { existingJob });
+        A.CallTo(() => FakeScheduler.UnscheduleJobs(A<IReadOnlyCollection<TriggerKey>>._, A<CancellationToken>._))
+            .Returns(new List<TriggerKey> { existingTrigger });
         A.CallTo(() => FakeScheduler.DeleteCalendar("existing", A<CancellationToken>._)).Returns(true);
         A.CallTo(() => FakeScheduler.DeleteCalendar("missing", A<CancellationToken>._)).Returns(false);
         A.CallTo(() => FakeScheduler.UnscheduleJob(existingTrigger, A<CancellationToken>._)).Returns(true);
@@ -347,15 +349,13 @@ public class WireFormatSnapshotTest : WebApiTest
             await Row(HttpMethod.Post, $"{SchedulerUrl}/jobs/group/existing/interrupt", HttpStatusCode.OK, expectedBody: """{"applied":true}""");
             await Row(HttpMethod.Post, $"{SchedulerUrl}/jobs/group/missing/interrupt", HttpStatusCode.OK, expectedBody: """{"applied":false}""");
 
-            // the plural delete and unschedule are the exception, and the field is named for what
-            // they can actually report: a partial hit deleted the keys it found, so calling that
-            // "applied": false would be a false statement about what happened
+            // the plural delete and unschedule name the keys they removed, like every key-set form
             await Row(HttpMethod.Post, $"{SchedulerUrl}/jobs/delete", HttpStatusCode.OK,
                 """{"jobs":[{"name":"existing","group":"group"},{"name":"missing","group":"group"}]}""",
-                expectedBody: """{"allFound":false}""");
+                expectedBody: """{"jobs":[{"name":"existing","group":"group"}]}""");
             await Row(HttpMethod.Post, $"{SchedulerUrl}/triggers/unschedule", HttpStatusCode.OK,
-                """{"triggers":[{"name":"existing","group":"group"}]}""",
-                expectedBody: """{"allFound":true}""");
+                """{"triggers":[{"name":"existing","group":"group"},{"name":"missing","group":"group"}]}""",
+                expectedBody: """{"triggers":[{"name":"existing","group":"group"}]}""");
 
             // a malformed request is a 400, never a 404 or a 500
             await Row(HttpMethod.Get, $"{SchedulerUrl}/jobs?skip=-1", HttpStatusCode.BadRequest);

@@ -564,10 +564,11 @@ public class TriggerEndpointsTest : WebApiTest
     [Test]
     public async Task UnscheduleJobsShouldWork()
     {
-        A.CallTo(() => FakeScheduler.UnscheduleJobs(A<IReadOnlyCollection<TriggerKey>>._, A<CancellationToken>._)).Returns(true);
+        A.CallTo(() => FakeScheduler.UnscheduleJobs(A<IReadOnlyCollection<TriggerKey>>._, A<CancellationToken>._))
+            .Returns(new List<TriggerKey> { triggerKeyTwo });
 
-        var response = await HttpScheduler.UnscheduleJobs([triggerKeyOne, triggerKeyTwo]);
-        response.Should().BeTrue();
+        List<TriggerKey> unscheduled = await HttpScheduler.UnscheduleJobs([triggerKeyOne, triggerKeyTwo]);
+        unscheduled.Should().Equal([triggerKeyTwo]);
 
         A.CallTo(() => FakeScheduler.UnscheduleJobs(A<IReadOnlyCollection<TriggerKey>>._, A<CancellationToken>._))
             .WhenArgumentsMatch((IReadOnlyCollection<TriggerKey> keys, CancellationToken _) => keys.Count == 2 && keys.Contains(triggerKeyOne) && keys.Contains(triggerKeyTwo))

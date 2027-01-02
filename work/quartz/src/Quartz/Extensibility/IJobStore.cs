@@ -1,4 +1,4 @@
-﻿#region License
+#region License
 
 /*
  * All content copyright Marko Lahma, unless otherwise indicated. All rights reserved.
@@ -156,7 +156,13 @@ public interface IJobStore
     /// </returns>
     ValueTask<bool> DeleteJob(JobKey jobKey, CancellationToken cancellationToken = default);
 
-    ValueTask<bool> DeleteJobs(IReadOnlyCollection<JobKey> jobKeys, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Removes (deletes) the <see cref="IJob" />s with the given keys, and any
+    /// <see cref="ITrigger" />s that reference them.
+    /// Returns the keys of the jobs this call removed, in the order they were given;
+    /// a key that names no job is absent.
+    /// </summary>
+    ValueTask<List<JobKey>> DeleteJobs(IReadOnlyCollection<JobKey> jobKeys, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Retrieve the <see cref="IJobDetail" /> for the given
@@ -199,7 +205,13 @@ public interface IJobStore
     /// </returns>
     ValueTask<bool> DeleteTrigger(TriggerKey triggerKey, CancellationToken cancellationToken = default);
 
-    ValueTask<bool> DeleteTriggers(IReadOnlyCollection<TriggerKey> triggerKeys, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Removes (deletes) the <see cref="ITrigger" />s with the given keys, and any non-durable
+    /// <see cref="IJob" /> that is left without a trigger.
+    /// Returns the keys of the triggers this call removed, in the order they were given;
+    /// a key that names no trigger is absent.
+    /// </summary>
+    ValueTask<List<TriggerKey>> DeleteTriggers(IReadOnlyCollection<TriggerKey> triggerKeys, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Remove (delete) the <see cref="ITrigger" /> with the

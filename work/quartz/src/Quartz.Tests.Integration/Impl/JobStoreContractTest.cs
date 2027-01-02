@@ -979,9 +979,7 @@ public abstract class JobStoreContractTest
     public static IEnumerable<MissingEntityCase> MissingEntityCases()
     {
         yield return new MissingEntityCase(nameof(IJobStore.DeleteJob), store => store.DeleteJob(MissingJobKey));
-        yield return new MissingEntityCase(nameof(IJobStore.DeleteJobs), store => store.DeleteJobs([MissingJobKey]));
         yield return new MissingEntityCase(nameof(IJobStore.DeleteTrigger), store => store.DeleteTrigger(MissingTriggerKey));
-        yield return new MissingEntityCase(nameof(IJobStore.DeleteTriggers), store => store.DeleteTriggers([MissingTriggerKey]));
         yield return new MissingEntityCase(nameof(IJobStore.ReplaceTrigger), store => store.ReplaceTrigger(
             MissingTriggerKey,
             CreateTrigger("replacement", TriggerGroupA, AnchorJobKey)));
@@ -1048,14 +1046,33 @@ public abstract class JobStoreContractTest
     }
 
     [Test]
-    public async Task DeletingNothingIsVacuouslySuccessful()
+    public async Task DeletingASetOfJobsOrTriggersReportsOnlyTheKeysItRemoved()
     {
         await SeedAnchor();
+        IOperableTrigger first = await ScheduleJobWithTrigger("first", JobGroupA, TriggerGroupA);
+        IOperableTrigger second = await ScheduleJobWithTrigger("second", JobGroupB, TriggerGroupB);
+        IOperableTrigger third = await ScheduleJobWithTrigger("third", JobGroupA, TriggerGroupA);
+        IOperableTrigger fourth = await ScheduleJobWithTrigger("fourth", JobGroupB, TriggerGroupB);
 
-        (await Store.DeleteJobs([])).Should().BeTrue("nothing was asked for, so nothing is missing");
-        (await Store.DeleteTriggers([])).Should().BeTrue();
+        (await Store.DeleteJobs([second.JobKey, MissingJobKey, first.JobKey, second.JobKey])).Should().Equal(
+            [second.JobKey, first.JobKey],
+            "the answer names the removed jobs in the order they were given — a missing key is absent, "
+            + "and a repeated one was already gone the second time");
+        (await Store.Exists(first.JobKey)).Should().BeFalse();
+        (await Store.Exists(second.JobKey)).Should().BeFalse();
+        (await Store.Exists(first.Key)).Should().BeFalse("a job's triggers go with it");
 
-        (await Store.Exists(AnchorJobKey)).Should().BeTrue("an empty batch deletes nothing");
+        (await Store.DeleteTriggers([fourth.Key, MissingTriggerKey, third.Key, fourth.Key])).Should().Equal(
+            [fourth.Key, third.Key]);
+        (await Store.Exists(third.Key)).Should().BeFalse();
+        (await Store.Exists(fourth.Key)).Should().BeFalse();
+
+        (await Store.DeleteJobs([MissingJobKey])).Should().BeEmpty();
+        (await Store.DeleteTriggers([MissingTriggerKey])).Should().BeEmpty();
+        (await Store.DeleteJobs([])).Should().BeEmpty();
+        (await Store.DeleteTriggers([])).Should().BeEmpty();
+
+        (await Store.Exists(AnchorJobKey)).Should().BeTrue("a key that was not asked for is not touched");
     }
 
     [Test]

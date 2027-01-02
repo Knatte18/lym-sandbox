@@ -39,7 +39,7 @@ internal static class JobEndpoints
         yield return builder.MapPost(patternPrefix + "/pause", PauseJobs)
             .WithQuartzDefaults(nameof(PauseJobs), "Pause jobs");
 
-        // The key-set forms live under "keys" because the collection-level "pause" and "resume"
+        // The key-set pause and resume live under "keys" because the collection-level "pause" and "resume"
         // already belong to the group-matcher forms, which select by query string rather than body.
         yield return builder.MapPost(patternPrefix + "/keys/pause", PauseJobKeys)
             .WithQuartzDefaults(nameof(PauseJobKeys), "Pause jobs by key");
@@ -423,14 +423,7 @@ internal static class JobEndpoints
         });
     }
 
-    /// <summary>
-    /// Deletes a set of jobs, answering whether every key given was found.
-    /// </summary>
-    /// <remarks>
-    /// The one mutation body that is not <c>applied</c>: a partial hit deletes the jobs it found, so
-    /// see <see cref="AllKeysFoundResponse" /> for why it may not claim to have applied.
-    /// </remarks>
-    [ProducesResponseType(typeof(AllKeysFoundResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(AppliedJobKeysResponse), StatusCodes.Status200OK)]
     private static Task<IResult> DeleteJobs(
         EndpointHelper endpointHelper,
         ISchedulerRepository schedulerRepository,
@@ -442,8 +435,8 @@ internal static class JobEndpoints
         return EndpointHelper.ExecuteWithJsonResponse(schedulerName, schedulerRepository, async scheduler =>
         {
             var jobKeys = request.Jobs.Select(x => x.AsJobKey()).ToArray();
-            var allJobsFound = await scheduler.DeleteJobs(jobKeys, cancellationToken).ConfigureAwait(false);
-            return new AllKeysFoundResponse(allJobsFound);
+            var deleted = await scheduler.DeleteJobs(jobKeys, cancellationToken).ConfigureAwait(false);
+            return new AppliedJobKeysResponse([.. deleted.Select(KeyDto.Create)]);
         });
     }
 

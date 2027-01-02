@@ -5169,6 +5169,39 @@ Over HTTP the key-set forms are new endpoints, described in
 `…/triggers/keys/reset-from-error-state`. They live under `keys/` because the collection-level `pause`
 and `resume` already belong to the group-matcher forms.
 
+## Deleting a set of keys answers with the keys it removed
+
+`DeleteJobs` and `UnscheduleJobs` answered one `bool` for the whole set, meaning "every key was found".
+Deleting five jobs of which three existed deleted three and answered `false`, which looked the same as
+nothing having happened. They now answer as the key-set pause and resume do:
+
+| Member | 3.x returned | 4.x returns |
+|---|---|---|
+| `IScheduler.DeleteJobs(keys)` | `Task<bool>` | `ValueTask<List<JobKey>>` of the jobs it deleted |
+| `IScheduler.UnscheduleJobs(keys)` | `Task<bool>` | `ValueTask<List<TriggerKey>>` of the triggers it removed |
+| `IJobStore.DeleteJobs(keys)` (3.x `RemoveJobs`) | `Task<bool>` | `ValueTask<List<JobKey>>` of the jobs it deleted |
+| `IJobStore.DeleteTriggers(keys)` (3.x `RemoveTriggers`) | `Task<bool>` | `ValueTask<List<TriggerKey>>` of the triggers it removed |
+
+A key that names nothing is absent from the list, and the list keeps the order the keys were given in.
+When the keys are distinct, the old answer is a comparison of counts:
+
+```diff
+-bool allDeleted = await scheduler.DeleteJobs(keys);
++List<JobKey> deleted = await scheduler.DeleteJobs(keys);
++bool allDeleted = deleted.Count == keys.Count;
+```
+
+`UnscheduleJobs` still deletes a non-durable job that loses its last trigger. That job is not in the
+answer, which names triggers only.
+
+`ISchedulerListener.JobDeleted` and `JobUnscheduled` are now raised only for the keys that were removed.
+These two calls used to raise them for every key given, the missing ones included.
+
+`POST …/jobs/delete` and `POST …/triggers/unschedule` answer with the same keys, as
+[the table below](#one-flag-per-mutation-named-for-what-it-reports) shows. Upgrade the server together
+with its remote clients: a 4.0-final `HttpScheduler` throws on a 4.0-preview server's answer to these
+two calls.
+
 ## One wire contract, and its enums have names
 
 The DTOs that define the HTTP API's JSON used to live in `Quartz.HttpClient`, and `Quartz.AspNetCore`
@@ -5225,18 +5258,11 @@ of predicting it.
 | `POST …/jobs/interrupt/{fireInstanceId}` | `{"interrupted": …}` | `{"applied": …}` |
 | `POST …/triggers/{group}/{name}/unschedule` | `{"triggerFound": …}` | `{"applied": …}` |
 | `DELETE …/calendars/{name}` | `{"calendarFound": …}` | `{"applied": …}` |
-| `POST …/jobs/delete` | `{"allJobsFound": …}` | `{"allFound": …}` |
-| `POST …/triggers/unschedule` | `{"allTriggersFound": …}` | `{"allFound": …}` |
+| `POST …/jobs/delete` | `{"allJobsFound": …}` | `{"jobs": [ … ]}` |
+| `POST …/triggers/unschedule` | `{"allTriggersFound": …}` | `{"triggers": [ … ]}` |
 
-`applied` means the entity existed and the operation changed it. The last two rows keep a name of
-their own because they report a different fact: `IScheduler.DeleteJobs` and `UnscheduleJobs` answer
-one `bool` for a whole key set, meaning "every key was found", and a partial hit **still deletes the
-keys it found**. Calling that `"applied": false` would be a false statement about what happened, and
-a caller who retried on it would never learn that most of the work had already succeeded. What is
-uniform is the *shape* — one boolean, on the operations that have something to report; the name still
-has to describe the value. Having those two answer with the applied keys, as the key-set pause and
-resume do, is the better end state and is tracked in
-[#3360](https://github.com/quartznet/quartznet/issues/3360).
+`applied` means the entity existed and the operation changed it. The last two rows take a key set, so
+they answer [with the keys they removed](#deleting-a-set-of-keys-answers-with-the-keys-it-removed).
 
 `HttpScheduler` reads the new spellings, so a client and server upgraded together need no code change;
 a hand-written client reading the old names does.

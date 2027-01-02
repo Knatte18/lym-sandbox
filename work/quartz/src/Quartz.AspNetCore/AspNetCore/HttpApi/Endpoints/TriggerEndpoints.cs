@@ -33,7 +33,7 @@ internal static class TriggerEndpoints
         yield return builder.MapPost(patternPrefix + "/{triggerGroup}/{triggerName}/reset-from-error-state", ResetTriggerFromErrorState)
             .WithQuartzDefaults(nameof(ResetTriggerFromErrorState), "Resets trigger from error state");
 
-        // The key-set forms live under "keys" because the collection-level "pause" and "resume"
+        // The key-set pause, resume and reset live under "keys" because the collection-level "pause" and "resume"
         // already belong to the group-matcher forms, which select by query string rather than body.
         yield return builder.MapPost(patternPrefix + "/keys/reset-from-error-state", ResetTriggerKeysFromErrorState)
             .WithQuartzDefaults(nameof(ResetTriggerKeysFromErrorState), "Resets triggers from error state by key");
@@ -448,14 +448,7 @@ internal static class TriggerEndpoints
         });
     }
 
-    /// <summary>
-    /// Unschedules a set of triggers, answering whether every key given was found.
-    /// </summary>
-    /// <remarks>
-    /// The one mutation body that is not <c>applied</c>: a partial hit unschedules the triggers it
-    /// found, so see <see cref="AllKeysFoundResponse" /> for why it may not claim to have applied.
-    /// </remarks>
-    [ProducesResponseType(typeof(AllKeysFoundResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(AppliedTriggerKeysResponse), StatusCodes.Status200OK)]
     private static Task<IResult> UnscheduleJobs(
         EndpointHelper endpointHelper,
         ISchedulerRepository schedulerRepository,
@@ -467,8 +460,8 @@ internal static class TriggerEndpoints
         return EndpointHelper.ExecuteWithJsonResponse(schedulerName, schedulerRepository, async scheduler =>
         {
             var triggerKeys = request.Triggers.Select(x => x.AsTriggerKey()).ToArray();
-            var allTriggersFound = await scheduler.UnscheduleJobs(triggerKeys, cancellationToken).ConfigureAwait(false);
-            return new AllKeysFoundResponse(allTriggersFound);
+            var unscheduled = await scheduler.UnscheduleJobs(triggerKeys, cancellationToken).ConfigureAwait(false);
+            return new AppliedTriggerKeysResponse([.. unscheduled.Select(KeyDto.Create)]);
         });
     }
 

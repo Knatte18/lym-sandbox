@@ -1,4 +1,4 @@
-﻿#region License
+#region License
 
 /*
  * All content copyright Marko Lahma, unless otherwise indicated. All rights reserved.
@@ -324,18 +324,25 @@ public interface IScheduler : IAsyncDisposable
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Remove all of the indicated <see cref="ITrigger" />s from the scheduler.
+    /// Removes all of the indicated <see cref="ITrigger" />s from the scheduler.
+    /// Returns the keys of the triggers this call removed, in the order they were given;
+    /// a key that names no trigger is absent.
+    /// <para>
+    /// One <see cref="ISchedulerListener.JobUnscheduled" /> is raised per key this call removed, and
+    /// the scheduling change is signalled once for the whole call. A key that was not found raises
+    /// nothing.
+    /// </para>
     /// </summary>
     /// <remarks>
     /// <para>If the related job does not have any other triggers, and the job is
     /// not durable, then the job will also be deleted.</para>
-    /// Note that while this bulk operation is likely more efficient than
+    /// <para>Note that while this bulk operation is likely more efficient than
     /// invoking <see cref="UnscheduleJob" /> several
     /// times, it may have the adverse affect of holding data locks for a
     /// single long duration of time (rather than lots of small durations
-    /// of time).
+    /// of time).</para>
     /// </remarks>
-    ValueTask<bool> UnscheduleJobs(IReadOnlyCollection<TriggerKey> triggerKeys, CancellationToken cancellationToken = default);
+    ValueTask<List<TriggerKey>> UnscheduleJobs(IReadOnlyCollection<TriggerKey> triggerKeys, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Remove (delete) the <see cref="ITrigger" /> with the
@@ -428,8 +435,15 @@ public interface IScheduler : IAsyncDisposable
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Delete the identified jobs from the Scheduler - and any
+    /// Deletes the identified jobs from the Scheduler - and any
     /// associated <see cref="ITrigger" />s.
+    /// Returns the keys of the jobs this call removed, in the order they were given;
+    /// a key that names no job is absent.
+    /// <para>
+    /// One <see cref="ISchedulerListener.JobDeleted" /> is raised per key this call removed, and the
+    /// scheduling change is signalled once for the whole call. A key that was not found raises
+    /// nothing.
+    /// </para>
     /// </summary>
     /// <remarks>
     /// <para>Note that while this bulk operation is likely more efficient than
@@ -438,11 +452,7 @@ public interface IScheduler : IAsyncDisposable
     /// single long duration of time (rather than lots of small durations
     /// of time).</para>
     /// </remarks>
-    /// <returns>
-    /// true if all of the Jobs were found and deleted, false if
-    /// one or more were not deleted.
-    /// </returns>
-    ValueTask<bool> DeleteJobs(IReadOnlyCollection<JobKey> jobKeys, CancellationToken cancellationToken = default);
+    ValueTask<List<JobKey>> DeleteJobs(IReadOnlyCollection<JobKey> jobKeys, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Trigger the identified <see cref="IJobDetail" /> (Execute it now).

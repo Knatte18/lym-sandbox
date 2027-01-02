@@ -1673,7 +1673,7 @@ public abstract class AdoJobStoreBase : IJobStore
         }
     }
 
-    public ValueTask<bool> DeleteJobs(
+    public ValueTask<List<JobKey>> DeleteJobs(
         IReadOnlyCollection<JobKey> jobKeys,
         CancellationToken cancellationToken = default)
     {
@@ -1682,19 +1682,22 @@ public abstract class AdoJobStoreBase : IJobStore
             () => ExecuteInLock(
                 SchedulerLock.TriggerAccess, async conn =>
                 {
-                    bool allFound = true;
+                    List<JobKey> deleted = new List<JobKey>(jobKeys.Count);
 
                     // TODO: make this more efficient with a true bulk operation...
                     foreach (JobKey jobKey in jobKeys)
                     {
-                        allFound = await DeleteJob(conn, jobKey, true, cancellationToken).ConfigureAwait(false) && allFound;
+                        if (await DeleteJob(conn, jobKey, true, cancellationToken).ConfigureAwait(false))
+                        {
+                            deleted.Add(jobKey);
+                        }
                     }
 
-                    return allFound;
+                    return deleted;
                 }, cancellationToken));
     }
 
-    public ValueTask<bool> DeleteTriggers(
+    public ValueTask<List<TriggerKey>> DeleteTriggers(
         IReadOnlyCollection<TriggerKey> triggerKeys,
         CancellationToken cancellationToken = default)
     {
@@ -1704,15 +1707,18 @@ public abstract class AdoJobStoreBase : IJobStore
                 SchedulerLock.TriggerAccess,
                 async conn =>
                 {
-                    bool allFound = true;
+                    List<TriggerKey> deleted = new List<TriggerKey>(triggerKeys.Count);
 
                     // TODO: make this more efficient with a true bulk operation...
                     foreach (TriggerKey triggerKey in triggerKeys)
                     {
-                        allFound = await DeleteTrigger(conn, triggerKey, cancellationToken).ConfigureAwait(false) && allFound;
+                        if (await DeleteTrigger(conn, triggerKey, cancellationToken).ConfigureAwait(false))
+                        {
+                            deleted.Add(triggerKey);
+                        }
                     }
 
-                    return allFound;
+                    return deleted;
                 }, cancellationToken));
     }
 
