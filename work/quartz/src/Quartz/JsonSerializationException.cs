@@ -1,0 +1,12 @@
+namespace Quartz;
+
+public sealed class JsonSerializationException : SchedulerException
+{
+    public JsonSerializationException(string message) : base(message)
+    {
+    }
+
+    public JsonSerializationException(string message, Exception? innerException) : base(message, innerException)
+    {
+    }
+}

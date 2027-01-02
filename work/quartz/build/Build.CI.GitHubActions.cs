@@ -1,0 +1,120 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+using Fallout.Common.CI.GitHubActions;
+using Fallout.Components;
+
+using Quartz.Build;
+
+[GitHubActions(
+    "pr-tests-unit",
+    GitHubActionsImage.WindowsLatest,
+    GitHubActionsImage.UbuntuLatest,
+    GitHubActionsImage.MacOsLatest,
+    OnPullRequestBranches = ["main", "3.x"],
+    OnPullRequestIncludePaths = ["**/*"],
+    OnPullRequestExcludePaths = ["docs/**/*", "package.json", "package-lock.json", "readme.md"],
+    PublishArtifacts = false,
+    InvokedTargets = [nameof(VerifyMigrations), nameof(ICompile.Compile), nameof(UnitTest), nameof(PublishTrimmed)],
+    CacheKeyFiles = [],
+    TimeoutMinutes = 10,
+    ConcurrencyCancelInProgress = true,
+    ReadPermissions = [GitHubActionsPermissions.Contents]
+)]
+[DatabaseIntegrationGitHubActions("pr-integration-basic", "basic")]
+[DatabaseIntegrationGitHubActions("pr-integration-postgres", "postgres")]
+[DatabaseIntegrationGitHubActions("pr-integration-sqlserver", "sqlserver")]
+[DatabaseIntegrationGitHubActions("pr-integration-mysql", "mysql")]
+[DatabaseIntegrationGitHubActions("pr-integration-oracle", "oracle")]
+[DatabaseIntegrationGitHubActions("pr-integration-firebird", "firebird")]
+[DatabaseIntegrationGitHubActions("pr-integration-sqlite", "sqlite")]
+[DatabaseIntegrationGitHubActions("pr-integration-redis", "redis")]
+// The push leg runs 'basic' — the container-free negation of every db-* category. Left unset the build
+// defaults to "all", which starts six database containers inside a ten-minute job; per-database coverage
+// is what the pr-integration-* workflows above are for.
+[DatabaseGitHubActions(
+    "build",
+    "basic",
+    GitHubActionsImage.WindowsLatest,
+    GitHubActionsImage.UbuntuLatest,
+    GitHubActionsImage.MacOsLatest,
+    OnPushBranches = ["main", "3.x"],
+    OnPushIncludePaths = ["**/*"],
+    OnPushExcludePaths = ["docs/**/*", "package.json", "package-lock.json", "readme.md"],
+    PublishArtifacts = true,
+    PublishCondition = "${{ runner.os == 'Windows' }}",
+    InvokedTargets = [nameof(ICompile.Compile), nameof(UnitTest), nameof(IntegrationTest), nameof(IPack.Pack), nameof(Publish)],
+    ImportSecrets = ["FEEDZ_API_KEY"],
+    CacheKeyFiles = [],
+    TimeoutMinutes = 10,
+    ReadPermissions = [GitHubActionsPermissions.Contents]
+)]
+// Releases live in their own workflow file because a nuget.org trusted publishing policy is scoped by
+// workflow file name and offers no branch or tag filter — keeping this separate from 'build' is what
+// stops every ordinary CI run from being able to mint a nuget.org API key.
+[GitHubActions(
+    "publish",
+    GitHubActionsImage.WindowsLatest,
+    OnPushTags = ["v*.*.*"],
+    PublishArtifacts = true,
+    InvokedTargets = [nameof(ICompile.Compile), nameof(UnitTest), nameof(IPack.Pack), nameof(Publish)],
+    CacheKeyFiles = [],
+    TimeoutMinutes = 20,
+    EnvironmentName = "nuget",
+    ReadPermissions = [GitHubActionsPermissions.Contents],
+    WritePermissions = [GitHubActionsPermissions.IdToken]
+)]
+public partial class Build;
+
+namespace Quartz.Build
+{
+    /// <summary>
+    /// A workflow that pins the database its integration tests run against. The database is handed to the
+    /// build as an <c>env:</c> entry on the generated run step, which Fallout resolves into the
+    /// <c>Database</c> parameter — the same mechanism <see cref="GitHubActionsAttribute.ImportSecrets"/>
+    /// uses, so no custom step needs to be written.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
+    internal class DatabaseGitHubActionsAttribute : GitHubActionsAttribute
+    {
+        readonly string database;
+
+        public DatabaseGitHubActionsAttribute(
+            string name,
+            string database,
+            GitHubActionsImage image,
+            params GitHubActionsImage[] images)
+            : base(name, image, images)
+        {
+            this.database = database;
+        }
+
+        protected override IEnumerable<(string Key, string Value)> GetImports()
+        {
+            return base.GetImports().Concat([("Database", database)]);
+        }
+    }
+
+    /// <summary>
+    /// Preset for the per-database integration workflows: one Ubuntu job per database, triggered by pull
+    /// requests, running nothing but a compile and the integration tests for that one database.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
+    internal sealed class DatabaseIntegrationGitHubActionsAttribute : DatabaseGitHubActionsAttribute
+    {
+        public DatabaseIntegrationGitHubActionsAttribute(string name, string database)
+            : base(name, database, GitHubActionsImage.UbuntuLatest)
+        {
+            OnPullRequestBranches = ["main", "3.x"];
+            OnPullRequestIncludePaths = ["**/*"];
+            OnPullRequestExcludePaths = ["docs/**/*", "package.json", "package-lock.json", "readme.md"];
+            PublishArtifacts = false;
+            InvokedTargets = [nameof(ICompile.Compile), "IntegrationTest"];
+            CacheKeyFiles = [];
+            TimeoutMinutes = 10;
+            ConcurrencyCancelInProgress = true;
+            ReadPermissions = [GitHubActionsPermissions.Contents];
+        }
+    }
+}

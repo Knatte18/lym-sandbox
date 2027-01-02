@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <SignAssembly>false</SignAssembly>
+    <NoWarn>$(NoWarn);MA0004</NoWarn>
+    <!-- https://github.com/dotnet/aspnetcore/issues/50836 -->
+    <NoWarn>$(NoWarn);AD0001</NoWarn>
+  </PropertyGroup>
+
+  <!--
+    This example is deliberately not published trimmed, and putting it back needs an argument.
+
+    It used to be, under a NoWarn that silenced the whole IL2xxx family. Unsuppressing that (issue
+    #3341, step 1) produced 217 warnings, of which 106 belong to assemblies Quartz cannot fix and never
+    will: Razor Pages says so itself ("Razor Pages does not currently support trimming or native AOT"),
+    and MVC model binding, Blazor Server's route table, NSwag/NJsonSchema/Newtonsoft.Json, YamlDotNet,
+    Microsoft.Data.SqlClient and System.Configuration.ConfigurationManager are all reflection-driven by
+    design. Trimming this application measured the framework, not Quartz, and every ASP.NET Core patch
+    bump would have churned whatever baseline recorded it.
+
+    The trim gate lives where it says something instead: Quartz.Examples.Worker publishes fully trimmed
+    over Quartz alone and must stay warning-free, and Quartz itself compiles with EnableTrimAnalyzer.
+    Quartz.AspNetCore (214 analyzer warnings) and Quartz.Dashboard (26) are still unanalysed; that is
+    tracked on issue #3341 rather than hidden here.
+
+    Publishing it at all is still worth doing, because publish is where a Blazor asset or an
+    NSwag document generator breaks in ways a build never notices.
+  -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\Quartz.AspNetCore\Quartz.AspNetCore.csproj" />
+    <ProjectReference Include="..\Quartz.Dashboard\Quartz.Dashboard.csproj" />
+    <ProjectReference Include="..\Quartz.Plugins.TimeZoneConverter\Quartz.Plugins.TimeZoneConverter.csproj" />
+    <ProjectReference Include="..\Quartz.Plugins\Quartz.Plugins.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.SqlClient" />
+    <PackageReference Include="NSwag.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Exporter.Console" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
+    <PackageReference Include="Serilog.Extensions.Logging" />
+    <PackageReference Include="Serilog.Sinks.Console" />
+  </ItemGroup>
+
+</Project>

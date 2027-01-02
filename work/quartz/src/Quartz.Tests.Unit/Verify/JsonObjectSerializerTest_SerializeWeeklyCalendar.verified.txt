@@ -1,0 +1,13 @@
+﻿{
+  "$type": "Quartz.Impl.Calendar.WeeklyCalendar, Quartz",
+  "Description": "Test WeeklyCalendar",
+  "TimeZoneId": "UTC",
+  "BaseCalendar": null,
+  "ExcludedDays": [
+    "Sunday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday"
+  ]
+}

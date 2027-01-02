@@ -1,0 +1,310 @@
+---
+
+title: 'Job Stores'
+---
+
+# Job Stores
+
+JobStore's are responsible for keeping track of all the "work data" that you give to the scheduler:
+jobs, triggers, calendars, etc. Selecting the appropriate `IJobStore` implementation for your Quartz scheduler instance is an important step.
+Luckily, the choice should be a very easy one once you understand the differences between them.
+You declare which JobStore your scheduler should use, and how it is configured, where you configure the
+scheduler itself — `q.UseInMemoryStore()` or `q.UsePersistentStore(…)` inside `AddQuartz`.
+
+::: warning
+Never use a JobStore instance directly in your code. For some reason many people attempt to do this.
+The JobStore is for behind-the-scenes use of Quartz itself. You have to tell Quartz (through configuration) which JobStore to use,
+but then you should only work with the Scheduler interface in your code.
+:::
+
+## RAMJobStore
+
+`RAMJobStore` is the simplest JobStore to use, it is also the most performant (in terms of CPU time).
+`RAMJobStore` gets its name in the obvious way: it keeps all of its data in RAM. This is why it's lightning-fast,
+and also why it's so simple to configure. The drawback is that when your application ends (or crashes) all of
+the scheduling information is lost - this means RAMJobStore cannot honor the setting of "non-volatility" on jobs and triggers.
+For some applications this is acceptable - or even the desired behavior, but for other applications, this may be disastrous.
+
+**Configuring Quartz to use RAMJobStore**
+
+```csharp
+builder.Services.AddQuartz(q =>
+{
+    // this is the default, so the call is only needed to change one of its settings
+    q.UseInMemoryStore(options => options.MisfireThreshold = TimeSpan.FromSeconds(30));
+});
+```
+
+To use `RAMJobStore` you don't need to do anything special. Default configuration
+of Quartz.NET uses `RAMJobStore` as job store implementation.
+
+## ADO.NET Job Store (AdoJobStore)
+
+AdoJobStore is also aptly named - it keeps all of its data in a database via ADO.NET.
+Because of this it is a bit more complicated to configure than `RAMJobStore`, and it also is not as fast.
+However, the performance draw-back is not terribly bad, especially if you build the database tables with indexes on the primary keys.
+
+To use AdoJobStore, you must first create a set of database tables for Quartz.NET to use.
+You can find table-creation SQL scripts in the "[database/tables](https://github.com/quartznet/quartznet/tree/main/database/tables)" directory of the Quartz.NET distribution.
+If there is not already a script for your database type, just look at one of the existing ones, and modify it in any way necessary for your DB.
+One thing to note is that in these scripts, all the the tables start with the prefix `QRTZ_`
+(such as the tables `QRTZ_TRIGGERS`, and `QRTZ_JOB_DETAIL`). This prefix can actually be anything you'd like, as long as you inform AdoJobStore
+what the prefix is (in your Quartz.NET properties). Using different prefixes may be useful for creating multiple sets of tables,
+for multiple scheduler instances, within the same database.
+
+`LocalTransactionJobStore` creates transactions by itself and is the implementation you normally want — it is
+what `UsePersistentStore` registers. If you need scheduling to commit together with your application's own
+database work, it can also be told to use a connection you own; see
+[Joining an existing transaction](#joining-an-existing-transaction) below. `ExternalTransactionJobStore` is the
+other one, for a container that manages the ambient transaction itself.
+
+### Configuring a persistent store
+
+Everything the store needs is one call. Naming the database also selects the driver delegate that speaks its
+SQL dialect and the ADO.NET provider that talks to it, so a connection string is usually all you supply:
+
+```csharp
+builder.Services.AddQuartz(q =>
+{
+    q.UsePersistentStore(store =>
+    {
+        store.UseSqlServer("Server=localhost;Database=quartz;Trusted_Connection=True;Encrypt=False");
+        store.UseSystemTextJsonSerializer();
+
+        store.Configure(options =>
+        {
+            options.TablePrefix = "QRTZ_";
+            options.StoreJobDataAsStrings = true;
+        });
+    });
+});
+```
+
+One method per database:
+
+| Method | Database | Driver |
+|---|---|---|
+| `UseSqlServer` | Microsoft SQL Server | Microsoft.Data.SqlClient |
+| `UsePostgres` | PostgreSQL | Npgsql |
+| `UseMySql` | MySQL | MySql.Data |
+| `UseMySqlConnector` | MySQL | MySqlConnector |
+| `UseOracle` | Oracle | Oracle's managed driver |
+| `UseFirebird` | Firebird | FirebirdSql.Data.FirebirdClient |
+| `UseSqlite` | SQLite | Microsoft.Data.Sqlite |
+| `UseSystemDataSqlite` | SQLite | the legacy System.Data.SQLite |
+| `UseGenericDatabase` | anything else, using the generic SQL dialect | one you describe |
+
+The driver package itself is yours to reference: Quartz names the types, your project brings them. Each method
+also takes a callback over `DataSourceOptions` instead of a connection string, for a named connection string
+(`db => db.ConnectionStringName = "Scheduler"`) or for connecting through a `DbDataSource` the container already
+holds (`db => db.UseRegisteredDataSource = true`).
+
+::: tip
+`UseGenericDatabase` uses `StdAdoDelegate`, which writes portable SQL and therefore cannot limit a result set —
+it reads every candidate trigger and discards the surplus in memory. The database-specific delegates page their
+queries (`TOP n`, `LIMIT n`, `FETCH FIRST n ROWS ONLY`), which is the difference that shows up once a scheduler
+has a lot of triggers. Prefer a specific one, and
+[describe your driver](../configuration/reference.md#describing-a-driver-quartz-does-not-know) rather than
+falling back to the generic dialect if you can.
+:::
+
+If your scheduler is very busy — nearly always executing as many jobs as the thread pool allows — set the
+maximum pool size of the data source to around `ThreadPool:MaxConcurrency` plus one. That is a setting of the
+ADO.NET connection string, not of Quartz.
+
+Every setting of the store is on `AdoJobStoreOptions`, reached through `store.Configure(...)` or bound from the
+`Quartz:JobStore` configuration section; they are all tabulated in the
+[configuration reference](../configuration/reference.md#persistent-job-store).
+
+### Storing job data as strings
+
+`StoreJobDataAsStrings` instructs the store that all values in JobDataMaps will be strings, and therefore can be
+stored as name-value pairs, rather than storing more complex objects in their serialized form in the BLOB column.
+This is much safer in the long term, as you avoid the class versioning issues that come with serializing your own
+types into a BLOB.
+
+::: tip
+This is the recommended configuration, because it greatly decreases the possibility of type serialization issues.
+:::
+
+```csharp
+store.Configure(options => options.StoreJobDataAsStrings = true);
+```
+
+The flat key for the same setting is `quartz.jobStore.useProperties`, which is the name it had in 3.x.
+
+### Choosing a serializer
+
+Whatever is not stored as a string — a calendar, a trigger's own state, a job data value under
+`StoreJobDataAsStrings = false` — is written through an `IObjectSerializer`, and a store has to be told which
+one. There are two, both JSON:
+
+* System.Text.Json, built into Quartz: `store.UseSystemTextJsonSerializer()`
+* Newtonsoft.Json, from the separate
+  [Quartz.Serialization.Newtonsoft](../packages/json-serialization.md) package:
+  `store.UseNewtonsoftJsonSerializer()`
+
+Reach for the Newtonsoft one only when you have data written by 3.x's Newtonsoft serializer, whose format it
+reads. New applications want System.Text.Json.
+
+::: warning
+Binary serialization is gone. 3.x could write job data as a `BinaryFormatter` blob, and .NET has since removed
+the formatter itself. A database that holds such blobs has to be converted while still on 3.x, before the
+upgrade — see
+[Migrating from binary serialization](../packages/json-serialization.md#migrating-from-binary-serialization).
+:::
+
+### Joining an existing transaction
+
+Normally AdoJobStore opens a connection of its own and commits as soon as the scheduling operation is done. That means
+saving your own data and scheduling the job that acts on it are two separate transactions, and one can succeed while the
+other fails.
+
+Telling the store to accept enlisted transactions lets it use a connection your application already owns instead, so
+scheduling commits with the rest of your work or not at all.
+
+```csharp
+builder.Services.AddQuartz(q =>
+{
+    q.UsePersistentStore(store =>
+    {
+        store.UsePostgres(connectionString);
+        store.Configure(options => options.AcceptEnlistedTransactions = true);
+    });
+});
+```
+
+You then hand your connection and transaction to the scheduler for the duration of a scope:
+
+```csharp
+await using var tx = await dbContext.Database.BeginTransactionAsync();
+
+dbContext.Add(entity);
+await dbContext.SaveChangesAsync();
+
+using (scheduler.EnlistTransaction(tx.GetDbTransaction()))
+{
+    await scheduler.ScheduleJob(job, trigger);
+    await tx.CommitAsync();
+}
+```
+
+Nothing about this is specific to Entity Framework Core - any `DbConnection` and `DbTransaction` will do, whether they
+come from EF Core, Dapper or plain ADO.NET.
+
+::: warning
+Handing over a connection is the only way to take part. An ambient `TransactionScope` on its own is **not** enough: a
+connection the job store opens for itself is deliberately kept out of it, so that scheduling would commit separately.
+Open the connection inside the scope and enlist that one.
+:::
+
+Inside a `TransactionScope` the shape is the same, except that the connection carries the transaction for you:
+
+```csharp
+var options = new TransactionOptions { IsolationLevel = IsolationLevel.ReadCommitted };
+using var scope = new TransactionScope(TransactionScopeOption.Required, options, TransactionScopeAsyncFlowOption.Enabled);
+
+using var connection = new NpgsqlConnection(connectionString);
+await connection.OpenAsync();
+
+// ... your own work on this connection ...
+
+using (scheduler.EnlistConnection(connection))
+{
+    await scheduler.ScheduleJob(job, trigger);
+}
+
+scope.Complete();
+```
+
+Sharing the one connection is also what keeps the transaction from having to be promoted to a distributed one, which is
+unavailable outside Windows and unsupported by providers such as Npgsql.
+
+Things worth knowing before you enable this:
+
+* The enlistment flows with the current asynchronous context, so establish it in the same scope as the scheduler calls it
+  should cover. This is the same rule that makes `TransactionScope` need `TransactionScopeAsyncFlowOption.Enabled`. In
+  particular, enlisting inside an `async` helper does not carry the enlistment back out to the caller.
+* The job store takes its locks in your transaction, so they are only released once you commit or roll back. Keep enlisted
+  transactions short - a long running one blocks trigger acquisition, the misfire handler and cluster check-in. For the
+  same reason starting a scheduler for the first time from inside an enlistment scope is refused, and says so; resuming
+  one that was in standby is not, so avoid that too.
+* With a `DbTransaction` of your own, dispose the enlistment scope after committing: that is when a pending scheduling
+  change is signalled to the scheduler, and doing it earlier would point it at rows it cannot see yet. Under a
+  `TransactionScope` the scope itself reports the outcome, so the enlistment can close first - as in the sample above -
+  and nothing is signalled if the transaction rolls back.
+* Await scheduler calls one at a time inside a scope. A connection carries a single transaction and cannot serve two
+  operations at once.
+* Automatic retries of transient database errors are skipped inside your transaction. On most providers the first failure
+  has already doomed it, so the error is yours to handle - including any of your own work in that transaction.
+* Because your transaction outlives the scheduling operation, this mode uses database locks even when the scheduler is not
+  clustered - an in-process lock would be released before you commit. SQLite is the exception: it always locks in
+  process, so a concurrent scheduler operation there can fail with "database is locked" until your transaction
+  completes. Quartz logs a warning about it at startup.
+* An operation that fails halfway leaves its statements in your transaction; there is no savepoint to roll back to.
+* Work the scheduler does on its own - acquiring triggers, handling misfires, cluster check-in - always uses its own
+  connections and is unaffected.
+* `ExternalTransactionJobStore` is the exception to the previous point: running inside a transaction its container
+  manages is that store's whole contract, so its own connections enlist in an ambient transaction as they always have.
+
+## Writing your own job store
+
+If neither bundled store fits, you can supply your own. There are two shapes, and which one you want depends on
+whether you are changing *where* scheduling data lives or only what happens around it.
+
+**Adding behaviour around an existing store** - logging, metrics, tenant routing, fault injection - derives from
+`Quartz.Impl.DelegatingJobStore`. It takes the store to wrap as its constructor argument and forwards every
+`IJobStore` member to it, so you override only the operations you actually change. The wrapped store is available
+to your code as `InnerJobStore`.
+
+```csharp
+public sealed class LoggingJobStore : DelegatingJobStore
+{
+    private readonly ILogger<LoggingJobStore> logger;
+
+    public LoggingJobStore(
+        ILoggerFactory loggerFactory,
+        ISchedulerSignaler signaler,
+        TimeProvider timeProvider,
+        ILogger<LoggingJobStore> logger)
+        : base(new RAMJobStore(loggerFactory, signaler, timeProvider))
+    {
+        this.logger = logger;
+    }
+
+    public override async ValueTask ScheduleJob(
+        IJobDetail job,
+        IOperableTrigger trigger,
+        CancellationToken cancellationToken = default)
+    {
+        await base.ScheduleJob(job, trigger, cancellationToken);
+        logger.LogInformation("Scheduled {JobKey} on {TriggerKey}", job.Key, trigger.Key);
+    }
+}
+```
+
+The stores Quartz ships are sealed, so this is also how you build on `RAMJobStore` - construct one and hand it
+to the base constructor, as above. Your store's own constructor arguments come from the container, so it can
+take whatever else it needs. `Quartz.Examples.AspNetCore`'s `CustomJobStore` shows the same shape.
+
+**Storing scheduling data somewhere new** implements `IJobStore` directly. It is a large interface with real
+concurrency requirements - trigger acquisition has to be atomic against other scheduler instances, and misfire
+handling has to be idempotent - so start from the semantics `RAMJobStore` and `AdoJobStoreBase` document rather
+than from the method signatures alone.
+
+A store that keeps job details as objects rather than as rows should re-store the data of a
+`[PersistJobDataAfterExecution]` job with `jobDetail.WithJobData(newData)`, not by rebuilding the detail through
+`JobBuilder`. An application may have supplied an [`IJobDetail` of its own](more-about-jobs.md#a-jobdetail-of-your-own),
+and rebuilding one silently swaps it for Quartz's implementation on the job's first completion.
+
+Either kind is registered the same way, by type:
+
+```csharp
+builder.Services.AddQuartz(q =>
+{
+    q.UsePersistentStore<LoggingJobStore>(options =>
+    {
+        // …store options
+    });
+});
+```

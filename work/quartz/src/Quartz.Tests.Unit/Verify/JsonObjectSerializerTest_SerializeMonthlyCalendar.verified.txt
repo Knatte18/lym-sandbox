@@ -1,0 +1,17 @@
+﻿{
+  "$type": "Quartz.Impl.Calendar.MonthlyCalendar, Quartz",
+  "Description": "Test MonthlyCalendar",
+  "TimeZoneId": "UTC",
+  "BaseCalendar": {
+    "$type": "Quartz.Impl.Calendar.BaseCalendar, Quartz",
+    "Description": null,
+    "TimeZoneId": "UTC",
+    "BaseCalendar": null
+  },
+  "ExcludedDays": [
+    10,
+    20,
+    23,
+    30
+  ]
+}

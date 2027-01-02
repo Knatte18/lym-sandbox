@@ -1,0 +1,436 @@
+@page "/quartz/triggers"
+@using Microsoft.Extensions.Options
+@using Quartz
+@using Quartz.Dashboard.Components.Shared
+@using Quartz.Dashboard.Services
+@implements IDisposable
+@inject IQuartzApiClient Api
+@inject SchedulerState Scheduler
+@inject IOptions<QuartzDashboardOptions> Options
+@inject ToastService Toasts
+@inject NavigationManager Navigation
+@inject DashboardActionLogService ActionLog
+
+<div class="qz-page">
+    <h1>Triggers</h1>
+
+    <SearchFilter Placeholder="Filter by group" OnFilterChanged="OnFilterChangedAsync" />
+    <div class="qz-actions qz-group-actions">
+        <button type="button" class="qz-button @GetStateFilterButtonClass(null)" @onclick="ShowAllStates">All states</button>
+        <button type="button" class="qz-button @GetStateFilterButtonClass(TriggerState.Error)" @onclick="ShowErrorStateOnly">Error only</button>
+        <button type="button" class="qz-button @GetStateFilterButtonClass(TriggerState.Executing)" @onclick="ShowExecutingStateOnly">Executing only</button>
+    </div>
+
+    @if (_isLoading)
+    {
+        <LoadingSpinner />
+    }
+    else if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <ErrorAlert Message="@_error" OnRetry="LoadDataAsync" />
+    }
+    else if (_triggers.Count == 0)
+    {
+        <p class="qz-muted">No triggers found.</p>
+    }
+    else
+    {
+        @foreach (IGrouping<string, TriggerHeaderDto> group in GroupedTriggers)
+        {
+            <section class="qz-section">
+                <h2>@group.Key</h2>
+                @if (!IsReadOnly)
+                {
+                    <div class="qz-actions qz-group-actions">
+                        <button type="button" class="qz-button" @onclick="() => PauseGroup(group.Key)">Pause group</button>
+                        <button type="button" class="qz-button" @onclick="() => ResumeGroup(group.Key)">Resume group</button>
+                    </div>
+                }
+                <table class="qz-table qz-entity-table">
+                    <thead>
+                        <tr>
+                            <th class="qz-col-key">Trigger</th>
+                            <th class="qz-col-state">State</th>
+                            <th>Execution Group</th>
+                            <th class="qz-col-details">Details</th>
+                            @if (!IsReadOnly)
+                            {
+                                <th class="qz-col-actions">Actions</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (TriggerHeaderDto trigger in group)
+                        {
+                            string triggerGroup = trigger.Group;
+                            string triggerName = trigger.Name;
+                            <tr class="qz-row-link"
+                                tabindex="0"
+                                role="link"
+                                @onclick="() => NavigateToTrigger(triggerGroup, triggerName)"
+                                @onkeydown="args => OnTriggerRowKeyDown(args, triggerGroup, triggerName)">
+                                <td class="qz-col-key">
+                                    <KeyBadge GroupName="@triggerGroup" ItemName="@triggerName" />
+                                </td>
+                                <td class="qz-col-state">
+                                    <StateIndicator State="@(trigger.State?.ToString())" />
+                                </td>
+                                <td>
+                                    @if (!string.IsNullOrEmpty(trigger.ExecutionGroup))
+                                    {
+                                        <span class="qz-badge">@trigger.ExecutionGroup</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="qz-muted">&mdash;</span>
+                                    }
+                                </td>
+                                <td class="qz-col-details">
+                                    <a class="qz-details-link" href="@GetTriggerPath(triggerGroup, triggerName)" @onclick:stopPropagation="true">View details</a>
+                                </td>
+                                @if (!IsReadOnly)
+                                {
+                                    <td class="qz-col-actions">
+                                        <div class="qz-actions" @onclick:stopPropagation="true">
+                                            <button type="button" class="qz-button" @onclick="() => PauseTrigger(triggerGroup, triggerName)">Pause</button>
+                                            <button type="button" class="qz-button" @onclick="() => ResumeTrigger(triggerGroup, triggerName)">Resume</button>
+                                            <button type="button" class="qz-button qz-button-danger" @onclick="() => PromptUnschedule(triggerGroup, triggerName)">Unschedule</button>
+                                        </div>
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </section>
+        }
+
+        <Pagination TotalItems="@_totalTriggers"
+                    PageSize="@_pageSize"
+                    CurrentPage="@_currentPage"
+                    OnPageChanged="OnPageChangedAsync" />
+    }
+</div>
+
+<ConfirmDialog IsOpen="@_showUnscheduleConfirm"
+               Title="Unschedule trigger"
+               Message="@($"Unschedule {_pendingTriggerKey}?")"
+               OnConfirm="ConfirmUnscheduleAsync"
+               OnCancel="CancelUnscheduleAsync" />
+
+@code {
+    private readonly List<TriggerHeaderDto> _triggers = [];
+    private bool _isLoading = true;
+    private string? _error;
+    private string _filter = string.Empty;
+    private int _currentPage = 1;
+    private int _totalTriggers;
+    private readonly int _pageSize = 25;
+    private bool _showUnscheduleConfirm;
+    private string? _pendingGroup;
+    private string? _pendingName;
+    private string _pendingTriggerKey = string.Empty;
+    private TriggerState? _stateFilter;
+
+    private bool IsReadOnly => Options.Value.ReadOnly;
+
+    private IEnumerable<IGrouping<string, TriggerHeaderDto>> GroupedTriggers => _triggers.GroupBy(trigger => trigger.Group);
+
+    /// <summary>
+    /// The 1-based page the pager speaks, as the <c>Skip</c>/<c>Take</c> the API speaks.
+    /// </summary>
+    private DashboardTriggerQuery PageQuery(string? groupFilter, int page) => new()
+    {
+        GroupContains = groupFilter,
+        State = _stateFilter,
+        Skip = Math.Max(0, page - 1) * _pageSize,
+        Take = _pageSize
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Scheduler.OnSchedulerChanged += OnSchedulerChanged;
+        await LoadDataAsync();
+    }
+
+    private async void OnSchedulerChanged(object? sender, EventArgs e)
+    {
+        await LoadDataAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task LoadDataAsync()
+    {
+        _isLoading = true;
+        _error = null;
+
+        try
+        {
+            _triggers.Clear();
+            _totalTriggers = 0;
+
+            string? schedulerName = Scheduler.ActiveSchedulerName;
+            if (string.IsNullOrWhiteSpace(schedulerName))
+            {
+                return;
+            }
+
+            string? groupFilter = string.IsNullOrWhiteSpace(_filter) ? null : _filter;
+            PagedResult<TriggerHeaderDto> page = await Api.GetTriggers(schedulerName, PageQuery(groupFilter, _currentPage));
+
+            int totalCount = page.TotalCount ?? page.Items.Count;
+            int totalPages = Math.Max(1, (int) Math.Ceiling((double) totalCount / _pageSize));
+            if (_currentPage > totalPages)
+            {
+                _currentPage = totalPages;
+                page = await Api.GetTriggers(schedulerName, PageQuery(groupFilter, _currentPage));
+                totalCount = page.TotalCount ?? page.Items.Count;
+            }
+
+            _triggers.AddRange(page.Items);
+            _totalTriggers = totalCount;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _triggers.Clear();
+            _totalTriggers = 0;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private Task OnFilterChangedAsync(string filter)
+    {
+        _filter = filter;
+        _currentPage = 1;
+        return LoadDataAsync();
+    }
+
+    private Task OnPageChangedAsync(int page)
+    {
+        _currentPage = page;
+        return LoadDataAsync();
+    }
+
+    private string GetTriggerPath(string group, string name)
+    {
+        return DashboardLink.To(Options.Value, "triggers/" + Uri.EscapeDataString(group) + "/" + Uri.EscapeDataString(name));
+    }
+
+    private void OnTriggerRowKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs args, string group, string name)
+    {
+        if (args.Key is "Enter" or " " or "Spacebar")
+        {
+            NavigateToTrigger(group, name);
+        }
+    }
+
+    private void NavigateToTrigger(string group, string name)
+    {
+        Navigation.NavigateTo(GetTriggerPath(group, name));
+    }
+
+    private Task PauseTrigger(string group, string name)
+    {
+        return ExecuteMutatingActionAsync(
+            () => Api.PauseTrigger(Scheduler.ActiveSchedulerName!, new TriggerKeyDto(group, name)),
+            "Paused trigger " + DisplayValueHelper.FormatKey(group, name) + ".",
+            "Trigger " + DisplayValueHelper.FormatKey(group, name) + " was not paused - it no longer exists or cannot be paused.",
+            actionName: "PauseTrigger",
+            target: DisplayValueHelper.FormatKey(group, name));
+    }
+
+    private Task ResumeTrigger(string group, string name)
+    {
+        return ExecuteMutatingActionAsync(
+            () => Api.ResumeTrigger(Scheduler.ActiveSchedulerName!, new TriggerKeyDto(group, name)),
+            "Resumed trigger " + DisplayValueHelper.FormatKey(group, name) + ".",
+            "Trigger " + DisplayValueHelper.FormatKey(group, name) + " was not resumed - it no longer exists or was not paused.",
+            actionName: "ResumeTrigger",
+            target: DisplayValueHelper.FormatKey(group, name));
+    }
+
+    private Task PauseGroup(string group)
+    {
+        return ExecuteGroupMutatingActionAsync(
+            group,
+            (schedulerName, triggerKey) => Api.PauseTrigger(schedulerName, triggerKey),
+            "Paused");
+    }
+
+    private Task ResumeGroup(string group)
+    {
+        return ExecuteGroupMutatingActionAsync(
+            group,
+            (schedulerName, triggerKey) => Api.ResumeTrigger(schedulerName, triggerKey),
+            "Resumed");
+    }
+
+    private Task ShowAllStates() => ApplyStateFilter(null);
+
+    private Task ShowErrorStateOnly() => ApplyStateFilter(TriggerState.Error);
+
+    private Task ShowExecutingStateOnly() => ApplyStateFilter(TriggerState.Executing);
+
+    private Task ApplyStateFilter(TriggerState? state)
+    {
+        _stateFilter = state;
+        _currentPage = 1;
+        return LoadDataAsync();
+    }
+
+    private string GetStateFilterButtonClass(TriggerState? state)
+    {
+        return _stateFilter == state ? "qz-button-primary" : string.Empty;
+    }
+
+    private void PromptUnschedule(string group, string name)
+    {
+        _pendingGroup = group;
+        _pendingName = name;
+        _pendingTriggerKey = DisplayValueHelper.FormatKey(group, name);
+        _showUnscheduleConfirm = true;
+    }
+
+    private async Task ConfirmUnscheduleAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_pendingGroup) || string.IsNullOrWhiteSpace(_pendingName))
+        {
+            _showUnscheduleConfirm = false;
+            return;
+        }
+
+        await ExecuteMutatingActionAsync(
+            () => Api.UnscheduleJob(Scheduler.ActiveSchedulerName!, new TriggerKeyDto(_pendingGroup, _pendingName)),
+            "Unscheduled trigger " + DisplayValueHelper.FormatKey(_pendingGroup, _pendingName) + ".",
+            actionName: "UnscheduleTrigger",
+            target: DisplayValueHelper.FormatKey(_pendingGroup, _pendingName));
+        _showUnscheduleConfirm = false;
+    }
+
+    private Task CancelUnscheduleAsync()
+    {
+        _showUnscheduleConfirm = false;
+        return Task.CompletedTask;
+    }
+
+    private async Task ExecuteMutatingActionAsync(
+        Func<ValueTask> operation,
+        string successMessage,
+        string actionName,
+        string target)
+    {
+        if (IsReadOnly || string.IsNullOrWhiteSpace(Scheduler.ActiveSchedulerName))
+        {
+            return;
+        }
+
+        try
+        {
+            await operation();
+            ActionLog.Record(Scheduler.ActiveSchedulerName, actionName, target, succeeded: true);
+            Toasts.Success(successMessage);
+            await LoadDataAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            ActionLog.Record(Scheduler.ActiveSchedulerName, actionName, target, succeeded: false, ex.Message);
+            Toasts.Error(ex.Message);
+        }
+    }
+
+    private async Task ExecuteMutatingActionAsync(
+        Func<ValueTask<bool>> operation,
+        string successMessage,
+        string noOpMessage,
+        string actionName,
+        string target)
+    {
+        if (IsReadOnly || string.IsNullOrWhiteSpace(Scheduler.ActiveSchedulerName))
+        {
+            return;
+        }
+
+        try
+        {
+            bool applied = await operation();
+            ActionLog.Record(Scheduler.ActiveSchedulerName, actionName, target, succeeded: applied);
+            if (applied)
+            {
+                Toasts.Success(successMessage);
+            }
+            else
+            {
+                Toasts.Info(noOpMessage);
+            }
+            await LoadDataAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            ActionLog.Record(Scheduler.ActiveSchedulerName, actionName, target, succeeded: false, ex.Message);
+            Toasts.Error(ex.Message);
+        }
+    }
+
+    private async Task ExecuteGroupMutatingActionAsync(
+        string group,
+        Func<string, TriggerKeyDto, ValueTask<bool>> operation,
+        string actionVerb)
+    {
+        string? schedulerName = Scheduler.ActiveSchedulerName;
+        if (IsReadOnly || string.IsNullOrWhiteSpace(schedulerName))
+        {
+            return;
+        }
+
+        try
+        {
+            // The group filter matches groups that contain it, so the exact group is selected here.
+            PagedResult<TriggerHeaderDto> groupPage = await Api.GetTriggers(
+                schedulerName,
+                new DashboardTriggerQuery { GroupContains = group, Take = int.MaxValue });
+            List<TriggerHeaderDto> triggersInGroup = [];
+            foreach (TriggerHeaderDto trigger in groupPage.Items)
+            {
+                if (string.Equals(trigger.Group, group, StringComparison.Ordinal))
+                {
+                    triggersInGroup.Add(trigger);
+                }
+            }
+
+            int appliedCount = 0;
+            foreach (TriggerHeaderDto trigger in triggersInGroup)
+            {
+                if (await operation(schedulerName, new TriggerKeyDto(trigger.Group, trigger.Name)))
+                {
+                    appliedCount++;
+                }
+            }
+
+            ActionLog.Record(
+                schedulerName,
+                actionVerb + "TriggerGroup",
+                group,
+                succeeded: true,
+                appliedCount + " of " + triggersInGroup.Count + " trigger(s)");
+            Toasts.Success(actionVerb + " " + appliedCount + " of " + triggersInGroup.Count + " trigger(s) in group " + group + ".");
+            await LoadDataAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            ActionLog.Record(schedulerName, actionVerb + "TriggerGroup", group, succeeded: false, ex.Message);
+            Toasts.Error(ex.Message);
+        }
+    }
+
+    public void Dispose()
+    {
+        Scheduler.OnSchedulerChanged -= OnSchedulerChanged;
+    }
+}

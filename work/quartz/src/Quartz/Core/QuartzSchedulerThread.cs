@@ -1,0 +1,818 @@
+#region License
+
+/*
+ * All content copyright Marko Lahma, unless otherwise indicated. All rights reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not
+ * use this file except in compliance with the License. You may obtain a copy
+ * of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+ * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+ * License for the specific language governing permissions and limitations
+ * under the License.
+ *
+ */
+
+#endregion
+
+using System.Collections.Concurrent;
+using System.Data.Common;
+
+using Microsoft.Extensions.Logging;
+
+using Quartz.Diagnostics;
+using Quartz.Extensibility;
+
+using LogLevel = Microsoft.Extensions.Logging.LogLevel;
+
+namespace Quartz.Core;
+
+/// <summary>
+/// The thread responsible for performing the work of firing <see cref="ITrigger" />
+/// s that are registered with the <see cref="QuartzScheduler" />.
+/// </summary>
+/// <seealso cref="QuartzScheduler" />
+/// <seealso cref="IJob" />
+/// <seealso cref="ITrigger" />
+/// <author>James House</author>
+/// <author>Marko Lahma (.NET)</author>
+internal sealed class QuartzSchedulerThread
+{
+    private readonly ILogger logger;
+    private readonly QuartzScheduler qs;
+    private readonly QuartzSchedulerResources qsRsrcs;
+    private readonly int idleWaitVariableness;
+    private readonly Lock sigLock = new();
+    private readonly SemaphoreSlim schedulingChangeSignal = new(0);
+    private readonly SemaphoreSlim pauseSignal = new(0);
+
+    private bool signaled;
+    private DateTimeOffset? signaledNextFireTimeUtc;
+    private volatile bool paused;
+    private volatile bool halted;
+
+    private readonly ConcurrentDictionary<string, int> runningExecutionGroupCounts = new(StringComparer.Ordinal);
+
+    private readonly CancellationTokenSource cancellationTokenSource = new();
+
+    /// <summary>
+    /// Guards the <see cref="task"/> and <see cref="shutDown"/> transitions, so that a start racing a
+    /// shutdown cannot produce a second processing loop or touch a disposed cancellation source.
+    /// </summary>
+    private readonly Lock stateLock = new();
+
+    /// <summary>
+    /// The processing loop, or <see langword="null" /> until <see cref="Start" /> has been called.
+    /// </summary>
+    private Task? task;
+
+    /// <summary>
+    /// Whether <see cref="Shutdown"/> has run, after which the cancellation source is disposed.
+    /// </summary>
+    private bool shutDown;
+
+    private const int PausedWaitCheckIntervalMs = 1000;
+
+    /// <summary>
+    /// Gets the randomized idle wait time.
+    /// </summary>
+    /// <value>The randomized idle wait time.</value>
+    private TimeSpan GetRandomizedIdleWaitTime()
+    {
+        return qsRsrcs.IdleWaitTime - TimeSpan.FromMilliseconds(QuartzRandom.Next(idleWaitVariableness));
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether this <see cref="QuartzSchedulerThread"/> is paused.
+    /// </summary>
+    /// <value><c>true</c> if paused; otherwise, <c>false</c>.</value>
+    internal bool Paused => paused;
+
+    /// <summary>
+    /// Gets a value indicating whether this <see cref="QuartzSchedulerThread"/> is stopped.
+    /// </summary>
+    /// <value>
+    /// <see langword="true"/> if stopped; otherwise, <see langword="false"/>.
+    /// </value>
+    internal bool Halted => halted;
+
+    /// <summary>
+    /// Gets a value indicating whether the processing loop has been started.
+    /// </summary>
+    /// <value>
+    /// <see langword="true"/> once <see cref="Start"/> has been called; otherwise, <see langword="false"/>.
+    /// </value>
+    internal bool Running => task is not null;
+
+    /// <summary>
+    /// Gets the maximum number of milliseconds to subtract from <see cref="QuartzSchedulerResources.IdleWaitTime"/>
+    /// to randomize how long the scheduler should wait before checking again when there is no current trigger to
+    /// fire.
+    /// </summary>
+    /// <value>
+    /// The maximum number of milliseconds to subtract from <see cref="QuartzSchedulerResources.IdleWaitTime"/> to
+    /// randomize how long the scheduler should wait before checking again when there is no current trigger to fire.
+    /// </value>
+    internal int IdleWaitVariableness => idleWaitVariableness;
+
+    /// <summary>
+    /// Construct a new <see cref="QuartzSchedulerThread" /> for the given
+    /// <see cref="QuartzScheduler" />. The scheduling loop runs as a task on the
+    /// thread pool rather than on a dedicated thread.
+    /// </summary>
+    /// <param name="qs">The scheduler.</param>
+    /// <param name="qsRsrcs">The resources.</param>
+    internal QuartzSchedulerThread(QuartzScheduler qs, QuartzSchedulerResources qsRsrcs)
+    {
+        this.logger = LogProvider.CreateLogger<QuartzSchedulerThread>();
+        this.qs = qs;
+        this.qsRsrcs = qsRsrcs;
+        idleWaitVariableness = (int) (qsRsrcs.IdleWaitTime.TotalMilliseconds * 0.2);
+
+        // Construction does not start the loop; QuartzScheduler.Start does. Until then this object is
+        // in the 'paused' state so that processing does not begin even once it is started.
+        paused = true;
+        halted = false;
+    }
+
+    /// <summary>
+    /// Signals the main processing loop to pause at the next possible point.
+    /// </summary>
+    internal void TogglePause(bool pause)
+    {
+        lock (sigLock)
+        {
+            paused = pause;
+        }
+
+        if (pause)
+        {
+            // Drain stale resume permits so the paused wait loop blocks properly
+            while (pauseSignal.Wait(0)) { }
+            SignalSchedulingChange(SchedulerConstants.SchedulingSignalDateTime);
+        }
+        else
+        {
+            pauseSignal.Release();
+        }
+    }
+
+    /// <summary>
+    /// Signals the main processing loop to stop at the next possible point.
+    /// </summary>
+    internal async Task Halt(bool wait)
+    {
+        bool wasPaused;
+        lock (sigLock)
+        {
+            wasPaused = paused;
+            halted = true;
+        }
+
+        // Release the pause signal only if the loop is actually paused,
+        // otherwise we'd accumulate a stale permit on repeated Halt() calls.
+        if (wasPaused)
+        {
+            pauseSignal.Release();
+        }
+
+        Task? running;
+        lock (stateLock)
+        {
+            // Shutdown has already cancelled and disposed the source; cancelling it again would throw.
+            if (shutDown)
+            {
+                return;
+            }
+
+            running = task;
+        }
+
+        await cancellationTokenSource.CancelAsync().ConfigureAwait(false);
+
+        // There is nothing to wait for when the loop was never started.
+        if (wait && running is not null)
+        {
+            try
+            {
+                await running.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+    }
+
+    /// <summary>
+    /// Signals the main processing loop that a change in scheduling has been
+    /// made - in order to interrupt any sleeping that may be occurring while
+    /// waiting for the fire time to arrive.
+    /// </summary>
+    /// <param name="candidateNewNextFireTimeUtc">
+    /// the time when the newly scheduled trigger
+    /// will fire.  If this method is being called do to some other even (rather
+    /// than scheduling a trigger), the caller should pass null.
+    /// </param>
+    public void SignalSchedulingChange(DateTimeOffset? candidateNewNextFireTimeUtc)
+    {
+        lock (sigLock)
+        {
+            signaled = true;
+            signaledNextFireTimeUtc = candidateNewNextFireTimeUtc;
+        }
+
+        schedulingChangeSignal.Release();
+    }
+
+    public void ClearSignaledSchedulingChange()
+    {
+        lock (sigLock)
+        {
+            signaled = false;
+            signaledNextFireTimeUtc = SchedulerConstants.SchedulingSignalDateTime;
+        }
+
+        // Drain any buffered permits so WaitAsync blocks cleanly on next call.
+        // Prevents stale permits from causing unbounded spurious wakeups.
+        while (schedulingChangeSignal.Wait(0)) { }
+    }
+
+    public bool IsScheduleChanged()
+    {
+        lock (sigLock)
+        {
+            return signaled;
+        }
+    }
+
+    public DateTimeOffset? GetSignaledNextFireTimeUtc()
+    {
+        lock (sigLock)
+        {
+            return signaledNextFireTimeUtc;
+        }
+    }
+
+    /// <summary>
+    /// The main processing loop of the <see cref="QuartzSchedulerThread" />.
+    /// </summary>
+    public async Task Run()
+    {
+        int acquiresFailed = 0;
+        Context.CallerId.Value = Guid.NewGuid();
+
+        while (!halted)
+        {
+            cancellationTokenSource.Token.ThrowIfCancellationRequested();
+            try
+            {
+                // check if we're supposed to pause...
+                while (paused && !halted)
+                {
+                    try
+                    {
+                        // wait until togglePause(false) is called...
+                        await pauseSignal.WaitAsync(PausedWaitCheckIntervalMs, cancellationTokenSource.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+
+                    // reset failure counter when paused, so that we don't
+                    // wait again after unpausing
+                    acquiresFailed = 0;
+                }
+
+                if (halted)
+                {
+                    break;
+                }
+
+                // wait a bit, if reading from job store is consistently
+                // failing (e.g. DB is down or restarting)..
+                if (acquiresFailed > 1)
+                {
+                    try
+                    {
+                        var delay = ComputeDelayForRepeatedErrors(qsRsrcs.JobStore, acquiresFailed);
+                        // Cancellable so that shutdown does not stall for the remainder of the
+                        // back-off; the catch swallows the OperationCanceledException and the
+                        // halted/cancellation checks right below exit the loop.
+                        await Task.Delay(delay, qsRsrcs.TimeProvider, cancellationTokenSource.Token).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                    }
+                }
+
+                cancellationTokenSource.Token.ThrowIfCancellationRequested();
+                int availThreadCount = await qsRsrcs.ThreadPool.WaitForAvailableThreads(cancellationTokenSource.Token).ConfigureAwait(false);
+                if (halted)
+                {
+                    break;
+                }
+                if (availThreadCount > 0)
+                {
+                    List<IOperableTrigger> triggers;
+
+                    DateTimeOffset now = qsRsrcs.TimeProvider.GetUtcNow();
+
+                    ClearSignaledSchedulingChange();
+                    try
+                    {
+                        ExecutionLimits? availableLimits = ComputeAvailableExecutionGroupLimits();
+                        TriggerAcquisitionRequest request = new()
+                        {
+                            NoLaterThan = now + qsRsrcs.IdleWaitTime,
+                            MaxCount = Math.Min(availThreadCount, qsRsrcs.MaxBatchSize),
+                            TimeWindow = qsRsrcs.BatchTimeWindow,
+                            ExecutionLimits = availableLimits,
+                        };
+                        triggers = new List<IOperableTrigger>(await qsRsrcs.JobStore.AcquireNextTriggers(request, CancellationToken.None).ConfigureAwait(false));
+                        acquiresFailed = 0;
+                        if (logger.IsEnabled(LogLevel.Debug))
+                        {
+                            logger.LogDebug("Batch acquisition of {TriggerCount} triggers", triggers.Count);
+                        }
+                    }
+                    catch (JobPersistenceException jpe)
+                    {
+                        if (acquiresFailed == 0)
+                        {
+                            var msg = "An error occurred while scanning for the next trigger to fire.";
+                            await qs.NotifySchedulerListenersError(msg, jpe, CancellationToken.None).ConfigureAwait(false);
+                        }
+
+                        if (acquiresFailed < int.MaxValue)
+                        {
+                            acquiresFailed++;
+                        }
+
+                        continue;
+                    }
+                    catch (Exception e)
+                    {
+                        if (acquiresFailed == 0)
+                        {
+                            logger.LogError(e, "quartzSchedulerThreadLoop: RuntimeException {Message}", e.Message);
+                        }
+                        if (acquiresFailed < int.MaxValue)
+                        {
+                            acquiresFailed++;
+                        }
+                        continue;
+                    }
+
+                    if (triggers is not null && triggers.Count > 0)
+                    {
+                        now = qsRsrcs.TimeProvider.GetUtcNow();
+                        DateTimeOffset triggerTime = triggers[0].NextFireTimeUtc!.Value;
+                        TimeSpan timeUntilTrigger = triggerTime - now;
+
+                        while (timeUntilTrigger > TimeSpan.Zero)
+                        {
+                            if (await ReleaseIfScheduleChangedSignificantly(triggers, triggerTime).ConfigureAwait(false))
+                            {
+                                break;
+                            }
+                            if (halted)
+                            {
+                                break;
+                            }
+                            if (!IsCandidateNewTimeEarlierWithinReason(triggerTime, false))
+                            {
+                                // we could have blocked a long while
+                                // on 'synchronize', so we must recompute
+                                now = qsRsrcs.TimeProvider.GetUtcNow();
+                                timeUntilTrigger = triggerTime - now;
+                                if (timeUntilTrigger > TimeSpan.Zero)
+                                {
+                                    try
+                                    {
+                                        // Cap the wait time to recover from system clock backward jumps.
+                                        // The outer while loop recomputes timeUntilTrigger from the current clock after each wait.
+                                        var waitTime = timeUntilTrigger < qsRsrcs.IdleWaitTime ? timeUntilTrigger : qsRsrcs.IdleWaitTime;
+                                        await schedulingChangeSignal.WaitAsync(waitTime, cancellationTokenSource.Token).ConfigureAwait(false);
+                                    }
+                                    catch (OperationCanceledException)
+                                    {
+                                        break;
+                                    }
+                                }
+                            }
+                            if (halted)
+                            {
+                                break;
+                            }
+                            if (await ReleaseIfScheduleChangedSignificantly(triggers, triggerTime).ConfigureAwait(false))
+                            {
+                                break;
+                            }
+                            now = qsRsrcs.TimeProvider.GetUtcNow();
+                            timeUntilTrigger = triggerTime - now;
+                        }
+
+                        // this happens if releaseIfScheduleChangedSignificantly decided to release triggers
+                        if (triggers.Count == 0)
+                        {
+                            continue;
+                        }
+
+                        if (halted)
+                        {
+                            // Scheduler is shutting down - release acquired triggers
+                            // so they don't remain stuck in ACQUIRED state
+                            foreach (IOperableTrigger t in triggers)
+                            {
+                                await SafeReleaseAcquiredTrigger(t, "during shutdown").ConfigureAwait(false);
+                            }
+                            continue;
+                        }
+
+                        // set triggers to 'executing'
+                        List<TriggerFiredResult> bundles;
+                        try
+                        {
+                            // The store hands back a list it built for this call and does not keep it,
+                            // and nothing below mutates it, so it is read as-is rather than copied.
+                            bundles = await qsRsrcs.JobStore.TriggersFired(triggers, CancellationToken.None).ConfigureAwait(false);
+                        }
+                        catch (SchedulerException se)
+                        {
+                            var msg = "An error occurred while firing triggers '" + string.Join(", ", triggers.Select(t => t.Key)) + "'";
+                            await qs.NotifySchedulerListenersError(msg, se, CancellationToken.None).ConfigureAwait(false);
+                            // QTZ-179 : a problem occurred interacting with the triggers from the db
+                            // we release them and loop again
+                            foreach (IOperableTrigger t in triggers)
+                            {
+                                await SafeReleaseAcquiredTrigger(t, "after TriggersFired failure").ConfigureAwait(false);
+                            }
+                            continue;
+                        }
+
+                        for (int i = 0; i < bundles.Count; i++)
+                        {
+                            TriggerFiredResult result = bundles[i];
+                            var bndle = result.TriggerFiredBundle;
+                            var exception = result.Exception;
+
+                            IOperableTrigger trigger = triggers[i];
+                            // TODO SQL exception?
+                            if (exception is not null && (exception is DbException || exception.InnerException is DbException))
+                            {
+                                logger.LogError(exception, "DbException while firing trigger {Trigger}", trigger);
+                                await SafeReleaseAcquiredTrigger(trigger, "after DbException").ConfigureAwait(false);
+                                continue;
+                            }
+
+                            // it's possible to get 'null' if the triggers was paused,
+                            // blocked, or other similar occurrences that prevent it being
+                            // fired at this time...  or if the scheduler was shutdown (halted)
+                            if (bndle is null)
+                            {
+                                await SafeReleaseAcquiredTrigger(trigger, "for null fired bundle").ConfigureAwait(false);
+                                continue;
+                            }
+
+                            // TODO: improvements:
+                            //
+                            // 2- make sure we can get a job runshell before firing trigger, or
+                            //   don't let that throw an exception (right now it never does,
+                            //   but the signature says it can).
+                            // 3- acquire more triggers at a time (based on num threads available?)
+
+                            JobRunShell shell;
+                            try
+                            {
+                                shell = qsRsrcs.JobRunShellFactory.CreateJobRunShell(bndle);
+                                await shell.Initialize(qs, CancellationToken.None).ConfigureAwait(false);
+                            }
+                            catch (SchedulerException se)
+                            {
+                                if (se.InnerException is ObjectDisposedException or OperationCanceledException || cancellationTokenSource.Token.IsCancellationRequested)
+                                {
+                                    // the scheduler is being stopped, so we can't run the job
+                                    // use TriggeredJobComplete to properly unblock other triggers
+                                    // for DisallowConcurrentExecution jobs (TriggersFired already ran)
+                                    await qsRsrcs.JobStore.TriggeredJobComplete(trigger, bndle.JobDetail, SchedulerInstruction.NoInstruction, CancellationToken.None).ConfigureAwait(false);
+                                }
+                                else
+                                {
+                                    // we consider this a serious error and expect that job instantiation will never succeed in the future either
+                                    await qsRsrcs.JobStore.TriggeredJobComplete(trigger, bndle.JobDetail, SchedulerInstruction.SetAllJobTriggersError, CancellationToken.None).ConfigureAwait(false);
+                                }
+
+                                continue;
+                            }
+
+                            // Resolved the same way the stores resolve it when they filter, derivation
+                            // included: a ledger keyed differently from the filter would subtract from
+                            // one bucket what the filter had allowed out of another.
+                            string normalizedGroup = ExecutionLimits.ResolveGroupKey(
+                                trigger.ExecutionGroup,
+                                trigger.Key.Group,
+                                qs.GetExecutionLimits()?.UsesTriggerGroupWhenUnset == true);
+
+                            // Always track counts so that limits enabled at runtime
+                            // will see accurate in-flight counts immediately
+                            runningExecutionGroupCounts.AddOrUpdate(normalizedGroup, 1, (_, c) => c + 1);
+
+                            Func<ValueTask> jobRunner = async () =>
+                            {
+                                try
+                                {
+                                    await shell.Run(CancellationToken.None).ConfigureAwait(false);
+                                }
+                                finally
+                                {
+                                    DecrementExecutionGroupCount(normalizedGroup);
+                                }
+                            };
+
+                            // Deliberately not this thread's token: TriggersFired has already committed
+                            // this firing to the job store and advanced the trigger, so refusing to dispatch
+                            // now loses the occurrence entirely. Only the pool's own shutdown may say no.
+                            var threadPoolRunResult = await qsRsrcs.ThreadPool.TryRun(jobRunner, CancellationToken.None).ConfigureAwait(false);
+                            if (!threadPoolRunResult)
+                            {
+                                // The lambda never ran - decrement the count we pre-incremented
+                                DecrementExecutionGroupCount(normalizedGroup);
+
+                                // Check if the scheduler is being shutdown
+                                if (halted || cancellationTokenSource.Token.IsCancellationRequested)
+                                {
+                                    // Scheduler is shutting down, complete the trigger gracefully
+                                    // Use TriggeredJobComplete to properly unblock other triggers
+                                    // for DisallowConcurrentExecution jobs (TriggersFired already ran)
+                                    logger.LogDebug("ThreadPool.TryRun() returned false due to scheduler shutdown, completing trigger");
+                                    await qsRsrcs.JobStore.TriggeredJobComplete(trigger, bndle.JobDetail, SchedulerInstruction.NoInstruction, CancellationToken.None).ConfigureAwait(false);
+                                }
+                                else
+                                {
+                                    // this case should never happen, as it is indicative of a bug in the thread pool or
+                                    // a thread pool being used concurrently - which the docs say not to do...
+                                    logger.LogError("ThreadPool.TryRun() returned false");
+                                    await qsRsrcs.JobStore.TriggeredJobComplete(trigger, bndle.JobDetail, SchedulerInstruction.SetAllJobTriggersError, CancellationToken.None).ConfigureAwait(false);
+                                }
+                            }
+                        }
+
+                        continue; // while (!halted)
+                    }
+                }
+                else // if(availThreadCount > 0)
+                {
+                    continue;
+                    // while (!halted)
+                }
+
+                TimeSpan timeUntilContinue = GetRandomizedIdleWaitTime();
+                if (!halted && !IsScheduleChanged())
+                {
+                    try
+                    {
+                        // QTZ-336 A job might have been completed in the mean time and we might have
+                        // missed the scheduled changed signal by not waiting for the notify() yet
+                        // Check that before waiting for too long in case this very job needs to be
+                        // scheduled very soon
+                        await schedulingChangeSignal.WaitAsync(timeUntilContinue, cancellationTokenSource.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                    }
+                }
+            }
+            catch (Exception re)
+            {
+                logger.LogError(re, "Runtime error occurred in main trigger firing loop.");
+            }
+        } // while (!halted)
+    }
+
+    private static readonly TimeSpan minDelay = TimeSpan.FromMilliseconds(20);
+    private static readonly TimeSpan maxDelay = TimeSpan.FromMinutes(10);
+
+    private static TimeSpan ComputeDelayForRepeatedErrors(IJobStore jobStore, int acquiresFailed)
+    {
+        var delay = TimeSpan.FromMilliseconds(100);
+        try
+        {
+            delay = jobStore.GetAcquireRetryDelay(acquiresFailed);
+        }
+        catch
+        {
+            // we're trying to be useful in case of error states, not cause
+            // additional errors..
+        }
+
+        // sanity check per getAcquireRetryDelay specification
+        if (delay < minDelay)
+        {
+            delay = minDelay;
+        }
+
+        if (delay > maxDelay)
+        {
+            delay = maxDelay;
+        }
+
+        return delay;
+    }
+
+    private void DecrementExecutionGroupCount(string normalizedGroup)
+    {
+        int newCount = runningExecutionGroupCounts.AddOrUpdate(normalizedGroup, 0, (_, c) => Math.Max(c - 1, 0));
+        // Remove zero entries to prevent unbounded growth with high-cardinality group names
+        if (newCount <= 0)
+        {
+            runningExecutionGroupCounts.TryRemove(new KeyValuePair<string, int>(normalizedGroup, 0));
+        }
+    }
+
+    /// <summary>
+    /// Takes prescribed limits for execution groups (if any) and lowers the node-scoped ones
+    /// according to jobs currently executing on this node.
+    /// </summary>
+    /// <remarks>
+    /// A <see cref="ExecutionLimitScope.Cluster" /> limit is deliberately left alone here. This node's
+    /// firings are already reservations in the job store — rows in <c>QRTZ_FIRED_TRIGGERS</c> for the
+    /// ADO.NET store — and the store subtracts that count when it builds the acquisition ledger.
+    /// Subtracting them a second time from this side would charge a busy node twice for its own work and
+    /// halve the quota, which no single-node test would show.
+    /// </remarks>
+    private ExecutionLimits? ComputeAvailableExecutionGroupLimits()
+    {
+        ExecutionLimits? limits = qs.GetExecutionLimits();
+        if (limits is null || limits.IsEmpty)
+        {
+            return null;
+        }
+
+        Dictionary<string, ExecutionGroupAllowance> available = limits.ToWorkingCopy();
+
+        foreach (KeyValuePair<string, int> running in runningExecutionGroupCounts)
+        {
+            ExecutionLimits.SubtractInFlight(available, running.Key, running.Value, ExecutionLimitScope.Node);
+        }
+
+        // The remaining-capacity map carries the derivation flag with it, because the store that reads it
+        // has to resolve a candidate's group the same way this ledger did.
+        return new ExecutionLimits(available, limits.UsesTriggerGroupWhenUnset);
+    }
+
+    private async Task SafeReleaseAcquiredTrigger(IOperableTrigger trigger, string context)
+    {
+        try
+        {
+            await qsRsrcs.JobStore.ReleaseAcquiredTrigger(trigger, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception releaseEx)
+        {
+            logger.LogError(releaseEx, "Error releasing acquired trigger '{TriggerKey}' {Context}", trigger.Key, context);
+        }
+    }
+
+    private async ValueTask<bool> ReleaseIfScheduleChangedSignificantly(List<IOperableTrigger> triggers, DateTimeOffset triggerTime)
+    {
+        if (IsCandidateNewTimeEarlierWithinReason(triggerTime, true))
+        {
+            // above call does a clearSignaledSchedulingChange()
+            foreach (IOperableTrigger trigger in triggers)
+            {
+                await SafeReleaseAcquiredTrigger(trigger, "after schedule change").ConfigureAwait(false);
+            }
+            triggers.Clear();
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool IsCandidateNewTimeEarlierWithinReason(DateTimeOffset oldTimeUtc, bool clearSignal)
+    {
+        // So here's the deal: We know due to being signaled that 'the schedule'
+        // has changed.  We may know (if getSignaledNextFireTime() != DateTimeOffset.MinValue) the
+        // new earliest fire time.  We may not (in which case we will assume
+        // that the new time is earlier than the trigger we have acquired).
+        // In either case, we only want to abandon our acquired trigger and
+        // go looking for a new one if "it's worth it".  It's only worth it if
+        // the time cost incurred to abandon the trigger and acquire a new one
+        // is less than the time until the currently acquired trigger will fire,
+        // otherwise we're just "thrashing" the job store (e.g. database).
+        //
+        // So the question becomes when is it "worth it"?  This will depend on
+        // the job store implementation (and of course the particular database
+        // or whatever behind it).  Ideally we would depend on the job store
+        // implementation to tell us the amount of time in which it "thinks"
+        // it can abandon the acquired trigger and acquire a new one.  However
+        // we have no current facility for having it tell us that, so we make
+        // a somewhat educated but arbitrary guess.
+
+        lock (sigLock)
+        {
+            if (!IsScheduleChanged())
+            {
+                return false;
+            }
+
+            bool earlier = false;
+
+            if (!GetSignaledNextFireTimeUtc().HasValue)
+            {
+                earlier = true;
+            }
+            else if (GetSignaledNextFireTimeUtc()!.Value < oldTimeUtc)
+            {
+                earlier = true;
+            }
+
+            if (earlier)
+            {
+                // so the new time is considered earlier, but is it enough earlier?
+                TimeSpan diff = oldTimeUtc - qsRsrcs.TimeProvider.GetUtcNow();
+                if (diff < (qsRsrcs.JobStore.SupportsPersistence ? TimeSpan.FromMilliseconds(70) : TimeSpan.FromMilliseconds(7)))
+                {
+                    earlier = false;
+                }
+            }
+
+            if (clearSignal)
+            {
+                ClearSignaledSchedulingChange();
+            }
+
+            return earlier;
+        }
+    }
+
+    /// <summary>
+    /// Starts the processing loop. Does nothing if it is already running, or if the loop has already been
+    /// shut down.
+    /// </summary>
+    /// <remarks>
+    /// Starting after <see cref="Shutdown"/> is a no-op rather than an error: a scheduler being started
+    /// and stopped concurrently is reachable from the hosted services, whose graceful-shutdown deadline
+    /// can elapse while a start is still in flight, and the caller of <c>IScheduler.Start()</c> should not
+    /// see an exception about a disposed cancellation source because of it.
+    /// </remarks>
+    public void Start()
+    {
+        lock (stateLock)
+        {
+            if (shutDown || task is not null)
+            {
+                return;
+            }
+
+            task = Task.Factory.StartNew(
+                static state => ((QuartzSchedulerThread) state!).Run(),
+                this,
+                cancellationTokenSource.Token,
+                TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach,
+                TaskScheduler.Default
+            ).Unwrap();
+        }
+    }
+
+    /// <summary>
+    /// Stops the processing loop and releases its resources. Terminal: the loop cannot be started again
+    /// afterwards, which matches the scheduler not being restartable after shutdown.
+    /// </summary>
+    public async Task Shutdown()
+    {
+        Task? running;
+        lock (stateLock)
+        {
+            if (shutDown)
+            {
+                return;
+            }
+
+            shutDown = true;
+            running = task;
+        }
+
+        cancellationTokenSource.Cancel();
+
+        // Nothing to wait for when the loop was never started.
+        if (running is not null)
+        {
+            try
+            {
+                await running.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
+        // Disposed only here, once the loop has been awaited and can no longer read the token. Reaching
+        // this point twice would dispose it twice, which is why Shutdown returns early above.
+        cancellationTokenSource.Dispose();
+    }
+}

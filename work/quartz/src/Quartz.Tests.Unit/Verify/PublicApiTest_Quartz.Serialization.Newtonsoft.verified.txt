@@ -1,0 +1,111 @@
+﻿[assembly: System.Resources.NeutralResourcesLanguage("en-US")]
+namespace Quartz.Impl
+{
+    public class NewtonsoftJsonObjectSerializer : Quartz.Extensibility.IObjectSerializer
+    {
+        public NewtonsoftJsonObjectSerializer() { }
+        public NewtonsoftJsonObjectSerializer(Quartz.Serialization.Newtonsoft.NewtonsoftJsonSerializerRegistry registry) { }
+        public bool RegisterTriggerConverters { get; set; }
+        protected Quartz.Serialization.Newtonsoft.NewtonsoftJsonSerializerRegistry Registry { get; }
+        protected virtual Newtonsoft.Json.JsonSerializerSettings CreateSerializerSettings() { }
+        public T? Deserialize<T>(byte[] data)
+            where T :  class { }
+        public byte[] Serialize<T>(T obj)
+            where T :  class { }
+    }
+}
+namespace Quartz
+{
+    public static class NewtonsoftJsonConfigurationExtensions
+    {
+        public static Quartz.IPersistentStoreBuilder UseNewtonsoftJsonSerializer(this Quartz.IPersistentStoreBuilder builder, System.Action<Quartz.Serialization.Newtonsoft.NewtonsoftJsonSerializerRegistry>? configure = null, bool registerTriggerConverters = false) { }
+    }
+}
+namespace Quartz.Serialization.Newtonsoft.Calendars
+{
+    public abstract class CalendarSerializer<TCalendar> : Quartz.Serialization.Newtonsoft.Calendars.ICalendarSerializer
+        where TCalendar : Quartz.ICalendar
+    {
+        protected CalendarSerializer() { }
+        public virtual string CalendarTypeName { get; }
+        protected abstract TCalendar Create(Newtonsoft.Json.Linq.JObject source);
+        protected abstract void DeserializeFields(TCalendar calendar, Newtonsoft.Json.Linq.JObject source);
+        protected abstract void SerializeFields(Newtonsoft.Json.JsonWriter writer, TCalendar calendar);
+    }
+    public interface ICalendarSerializer
+    {
+        string CalendarTypeName { get; }
+        Quartz.ICalendar Create(Newtonsoft.Json.Linq.JObject source);
+        void DeserializeFields(Quartz.ICalendar value, Newtonsoft.Json.Linq.JObject source);
+        void SerializeFields(Newtonsoft.Json.JsonWriter writer, Quartz.ICalendar value);
+    }
+}
+namespace Quartz.Serialization.Newtonsoft
+{
+    public sealed class NewtonsoftJsonSerializerRegistry
+    {
+        public NewtonsoftJsonSerializerRegistry() { }
+        public Quartz.Serialization.Newtonsoft.NewtonsoftJsonSerializerRegistry AddCalendarSerializer<TCalendar>(Quartz.Serialization.Newtonsoft.Calendars.CalendarSerializer<TCalendar> serializer)
+            where TCalendar : Quartz.ICalendar { }
+        public Quartz.Serialization.Newtonsoft.NewtonsoftJsonSerializerRegistry AddTriggerSerializer<TTrigger>(Quartz.Serialization.Newtonsoft.Triggers.ITriggerSerializer serializer)
+            where TTrigger : Quartz.ITrigger { }
+    }
+}
+namespace Quartz.Serialization.Newtonsoft.Triggers
+{
+    public class CalendarIntervalTriggerSerializer : Quartz.Serialization.Newtonsoft.Triggers.TriggerSerializer<Quartz.Impl.Triggers.CalendarIntervalTriggerImpl>
+    {
+        public CalendarIntervalTriggerSerializer() { }
+        public override string TriggerTypeName { get; }
+        public override Quartz.IScheduleBuilder CreateScheduleBuilder(Newtonsoft.Json.Linq.JObject source) { }
+        protected override void DeserializeFields(Quartz.Impl.Triggers.CalendarIntervalTriggerImpl trigger, Newtonsoft.Json.Linq.JObject source) { }
+        protected override void SerializeFields(Newtonsoft.Json.JsonWriter writer, Quartz.Impl.Triggers.CalendarIntervalTriggerImpl trigger) { }
+    }
+    public class CronTriggerSerializer : Quartz.Serialization.Newtonsoft.Triggers.TriggerSerializer<Quartz.ICronTrigger>
+    {
+        public CronTriggerSerializer() { }
+        public override string TriggerTypeName { get; }
+        public override Quartz.IScheduleBuilder CreateScheduleBuilder(Newtonsoft.Json.Linq.JObject source) { }
+        protected override void SerializeFields(Newtonsoft.Json.JsonWriter writer, Quartz.ICronTrigger trigger) { }
+    }
+    public class DailyTimeIntervalTriggerSerializer : Quartz.Serialization.Newtonsoft.Triggers.TriggerSerializer<Quartz.Impl.Triggers.DailyTimeIntervalTriggerImpl>
+    {
+        public DailyTimeIntervalTriggerSerializer() { }
+        public override string TriggerTypeName { get; }
+        public override Quartz.IScheduleBuilder CreateScheduleBuilder(Newtonsoft.Json.Linq.JObject source) { }
+        protected override void DeserializeFields(Quartz.Impl.Triggers.DailyTimeIntervalTriggerImpl trigger, Newtonsoft.Json.Linq.JObject source) { }
+        protected override void SerializeFields(Newtonsoft.Json.JsonWriter writer, Quartz.Impl.Triggers.DailyTimeIntervalTriggerImpl trigger) { }
+    }
+    public interface ITriggerSerializer
+    {
+        string TriggerTypeName { get; }
+        Quartz.IScheduleBuilder CreateScheduleBuilder(Newtonsoft.Json.Linq.JObject source);
+        void DeserializeFields(Quartz.ITrigger trigger, Newtonsoft.Json.Linq.JObject source);
+        void SerializeFields(Newtonsoft.Json.JsonWriter writer, Quartz.ITrigger trigger);
+    }
+    public class RecurrenceTriggerSerializer : Quartz.Serialization.Newtonsoft.Triggers.TriggerSerializer<Quartz.Impl.Triggers.RecurrenceTriggerImpl>
+    {
+        public RecurrenceTriggerSerializer() { }
+        public override string TriggerTypeName { get; }
+        public override Quartz.IScheduleBuilder CreateScheduleBuilder(Newtonsoft.Json.Linq.JObject source) { }
+        protected override void DeserializeFields(Quartz.Impl.Triggers.RecurrenceTriggerImpl trigger, Newtonsoft.Json.Linq.JObject source) { }
+        protected override void SerializeFields(Newtonsoft.Json.JsonWriter writer, Quartz.Impl.Triggers.RecurrenceTriggerImpl trigger) { }
+    }
+    public class SimpleTriggerSerializer : Quartz.Serialization.Newtonsoft.Triggers.TriggerSerializer<Quartz.Impl.Triggers.SimpleTriggerImpl>
+    {
+        public SimpleTriggerSerializer() { }
+        public override string TriggerTypeName { get; }
+        public override Quartz.IScheduleBuilder CreateScheduleBuilder(Newtonsoft.Json.Linq.JObject source) { }
+        protected override void DeserializeFields(Quartz.Impl.Triggers.SimpleTriggerImpl trigger, Newtonsoft.Json.Linq.JObject source) { }
+        protected override void SerializeFields(Newtonsoft.Json.JsonWriter writer, Quartz.Impl.Triggers.SimpleTriggerImpl trigger) { }
+    }
+    public abstract class TriggerSerializer<TTrigger> : Quartz.Serialization.Newtonsoft.Triggers.ITriggerSerializer
+        where TTrigger : Quartz.ITrigger
+    {
+        protected TriggerSerializer() { }
+        public abstract string TriggerTypeName { get; }
+        public abstract Quartz.IScheduleBuilder CreateScheduleBuilder(Newtonsoft.Json.Linq.JObject source);
+        protected virtual void DeserializeFields(TTrigger trigger, Newtonsoft.Json.Linq.JObject source) { }
+        protected abstract void SerializeFields(Newtonsoft.Json.JsonWriter writer, TTrigger trigger);
+    }
+}

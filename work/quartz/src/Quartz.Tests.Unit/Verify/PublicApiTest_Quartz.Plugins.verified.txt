@@ -1,0 +1,182 @@
+﻿[assembly: System.Resources.NeutralResourcesLanguage("en-US")]
+namespace Quartz
+{
+    public sealed class FileSchedulingOptions
+    {
+        public FileSchedulingOptions() { }
+        public bool FailOnFileNotFound { get; set; }
+        public bool FailOnSchedulingError { get; set; }
+        public System.Collections.Generic.List<string> Files { get; }
+        public System.TimeSpan ScanInterval { get; set; }
+    }
+    public sealed class JobAutoInterruptOptions
+    {
+        public JobAutoInterruptOptions() { }
+        public System.TimeSpan DefaultMaxRunTime { get; set; }
+    }
+    public sealed class JobHistoryLoggingOptions
+    {
+        public JobHistoryLoggingOptions() { }
+        public string? JobFailedMessage { get; set; }
+        public string? JobSuccessMessage { get; set; }
+        public string? JobToBeFiredMessage { get; set; }
+        public string? JobWasVetoedMessage { get; set; }
+    }
+    public static class PluginConfigurationExtensions
+    {
+        public static Quartz.IQuartzBuilder UseJobAutoInterrupt(this Quartz.IQuartzBuilder builder, System.Action<Quartz.JobAutoInterruptOptions>? configure = null) { }
+        public static Quartz.IQuartzBuilder UseJobHistoryLogging(this Quartz.IQuartzBuilder builder, System.Action<Quartz.JobHistoryLoggingOptions>? configure = null) { }
+        public static Quartz.IQuartzBuilder UseJsonSchedulingConfiguration(this Quartz.IQuartzBuilder builder, System.Action<Quartz.FileSchedulingOptions> configure) { }
+        public static Quartz.IQuartzBuilder UseShutdownHook(this Quartz.IQuartzBuilder builder, System.Action<Quartz.ShutdownHookOptions>? configure = null) { }
+        public static Quartz.IQuartzBuilder UseStructuredJobLogging(this Quartz.IQuartzBuilder builder, System.Action<Quartz.JobHistoryLoggingOptions>? configure = null) { }
+        public static Quartz.IQuartzBuilder UseStructuredTriggerLogging(this Quartz.IQuartzBuilder builder, System.Action<Quartz.TriggerHistoryLoggingOptions>? configure = null) { }
+        public static Quartz.IQuartzBuilder UseTriggerHistoryLogging(this Quartz.IQuartzBuilder builder, System.Action<Quartz.TriggerHistoryLoggingOptions>? configure = null) { }
+        public static Quartz.IQuartzBuilder UseXmlSchedulingConfiguration(this Quartz.IQuartzBuilder builder, System.Action<Quartz.FileSchedulingOptions> configure) { }
+    }
+    public sealed class ShutdownHookOptions
+    {
+        public ShutdownHookOptions() { }
+        public bool CleanShutdown { get; set; }
+    }
+    public sealed class TriggerHistoryLoggingOptions
+    {
+        public TriggerHistoryLoggingOptions() { }
+        public string? TriggerCompleteMessage { get; set; }
+        public string? TriggerFiredMessage { get; set; }
+        public string? TriggerMisfiredMessage { get; set; }
+    }
+}
+namespace Quartz.Plugins.History
+{
+    public sealed class LoggingJobHistoryPlugin : Quartz.Extensibility.ISchedulerPlugin, Quartz.IJobListener
+    {
+        public LoggingJobHistoryPlugin() { }
+        public LoggingJobHistoryPlugin(Microsoft.Extensions.Logging.ILogger<Quartz.Plugins.History.LoggingJobHistoryPlugin> logger, System.TimeProvider timeProvider) { }
+        public string JobFailedMessage { get; }
+        public string JobSuccessMessage { get; }
+        public string JobToBeFiredMessage { get; }
+        public string JobWasVetoedMessage { get; }
+        public string Name { get; }
+        public System.Threading.Tasks.ValueTask Initialize(string pluginName, Quartz.IScheduler scheduler, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask JobExecutionVetoed(Quartz.IJobExecutionContext context, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask JobToBeExecuted(Quartz.IJobExecutionContext context, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask JobWasExecuted(Quartz.IJobExecutionContext context, Quartz.JobExecutionException? jobException, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask Shutdown(System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask Start(System.Threading.CancellationToken cancellationToken = default) { }
+    }
+    public sealed class LoggingTriggerHistoryPlugin : Quartz.Extensibility.ISchedulerPlugin, Quartz.ITriggerListener
+    {
+        public LoggingTriggerHistoryPlugin() { }
+        public LoggingTriggerHistoryPlugin(Microsoft.Extensions.Logging.ILogger<Quartz.Plugins.History.LoggingTriggerHistoryPlugin> logger, System.TimeProvider timeProvider) { }
+        public string Name { get; }
+        public string TriggerCompleteMessage { get; }
+        public string TriggerFiredMessage { get; }
+        public string TriggerMisfiredMessage { get; }
+        public System.Threading.Tasks.ValueTask Initialize(string pluginName, Quartz.IScheduler scheduler, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask Shutdown(System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask Start(System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask TriggerComplete(Quartz.ITrigger trigger, Quartz.IJobExecutionContext context, Quartz.SchedulerInstruction triggerInstructionCode, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask TriggerFired(Quartz.ITrigger trigger, Quartz.IJobExecutionContext context, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask TriggerMisfired(Quartz.ITrigger trigger, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask<bool> VetoJobExecution(Quartz.ITrigger trigger, Quartz.IJobExecutionContext context, System.Threading.CancellationToken cancellationToken = default) { }
+    }
+    public sealed class StructuredLoggingJobHistoryPlugin : Quartz.Extensibility.ISchedulerPlugin, Quartz.IJobListener
+    {
+        public StructuredLoggingJobHistoryPlugin() { }
+        public StructuredLoggingJobHistoryPlugin(Microsoft.Extensions.Logging.ILogger<Quartz.Plugins.History.StructuredLoggingJobHistoryPlugin> logger, System.TimeProvider timeProvider) { }
+        public string JobFailedMessage { get; }
+        public string JobSuccessMessage { get; }
+        public string JobToBeFiredMessage { get; }
+        public string JobWasVetoedMessage { get; }
+        public string Name { get; }
+        public System.Threading.Tasks.ValueTask Initialize(string pluginName, Quartz.IScheduler scheduler, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask JobExecutionVetoed(Quartz.IJobExecutionContext context, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask JobToBeExecuted(Quartz.IJobExecutionContext context, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask JobWasExecuted(Quartz.IJobExecutionContext context, Quartz.JobExecutionException? jobException, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask Shutdown(System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask Start(System.Threading.CancellationToken cancellationToken = default) { }
+    }
+    public sealed class StructuredLoggingTriggerHistoryPlugin : Quartz.Extensibility.ISchedulerPlugin, Quartz.ITriggerListener
+    {
+        public StructuredLoggingTriggerHistoryPlugin() { }
+        public StructuredLoggingTriggerHistoryPlugin(Microsoft.Extensions.Logging.ILogger<Quartz.Plugins.History.StructuredLoggingTriggerHistoryPlugin> logger, System.TimeProvider timeProvider) { }
+        public string Name { get; }
+        public string TriggerCompleteMessage { get; }
+        public string TriggerFiredMessage { get; }
+        public string TriggerMisfiredMessage { get; }
+        public System.Threading.Tasks.ValueTask Initialize(string pluginName, Quartz.IScheduler scheduler, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask Shutdown(System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask Start(System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask TriggerComplete(Quartz.ITrigger trigger, Quartz.IJobExecutionContext context, Quartz.SchedulerInstruction triggerInstructionCode, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask TriggerFired(Quartz.ITrigger trigger, Quartz.IJobExecutionContext context, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask TriggerMisfired(Quartz.ITrigger trigger, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask<bool> VetoJobExecution(Quartz.ITrigger trigger, Quartz.IJobExecutionContext context, System.Threading.CancellationToken cancellationToken = default) { }
+    }
+}
+namespace Quartz.Plugins.Interrupt
+{
+    public sealed class JobInterruptMonitorPlugin : Quartz.Extensibility.ISchedulerPlugin, Quartz.ITriggerListener
+    {
+        public const string JobDataMapKeyAutoInterruptable = "AutoInterruptable";
+        public const string JobDataMapKeyMaxRunTime = "MaxRunTime";
+        public JobInterruptMonitorPlugin() { }
+        [Quartz.TimeSpanParseRule(Quartz.TimeSpanParseRule.Milliseconds)]
+        public System.TimeSpan DefaultMaxRunTime { get; }
+        public string Name { get; }
+        public System.Threading.Tasks.ValueTask Initialize(string pluginName, Quartz.IScheduler scheduler, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask Shutdown(System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask Start(System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask TriggerComplete(Quartz.ITrigger trigger, Quartz.IJobExecutionContext context, Quartz.SchedulerInstruction triggerInstructionCode, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask TriggerFired(Quartz.ITrigger trigger, Quartz.IJobExecutionContext context, System.Threading.CancellationToken cancellationToken = default) { }
+    }
+}
+namespace Quartz.Plugins.Json
+{
+    public sealed class JsonSchedulingDataProcessorPlugin : Quartz.Extensibility.ISchedulerPlugin, Quartz.Jobs.IFileScanListener
+    {
+        public JsonSchedulingDataProcessorPlugin() { }
+        public JsonSchedulingDataProcessorPlugin(Microsoft.Extensions.Logging.ILogger<Quartz.Plugins.Json.JsonSchedulingDataProcessorPlugin> logger, Quartz.Extensibility.ITypeLoader typeLoader, System.TimeProvider timeProvider) { }
+        public bool FailOnFileNotFound { get; }
+        public bool FailOnSchedulingError { get; }
+        public string FileNames { get; }
+        public string Name { get; }
+        [Quartz.TimeSpanParseRule(Quartz.TimeSpanParseRule.Seconds)]
+        public System.TimeSpan ScanInterval { get; }
+        public Quartz.IScheduler Scheduler { get; }
+        public System.Threading.Tasks.ValueTask FileUpdated(string fileName, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask Initialize(string pluginName, Quartz.IScheduler scheduler, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask Shutdown(System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask Start(System.Threading.CancellationToken cancellationToken = default) { }
+    }
+}
+namespace Quartz.Plugins.Management
+{
+    public sealed class ShutdownHookPlugin : Quartz.Extensibility.ISchedulerPlugin
+    {
+        public ShutdownHookPlugin() { }
+        public bool CleanShutdown { get; }
+        public System.Threading.Tasks.ValueTask Initialize(string pluginName, Quartz.IScheduler scheduler, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask Shutdown(System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask Start(System.Threading.CancellationToken cancellationToken = default) { }
+    }
+}
+namespace Quartz.Plugins.Xml
+{
+    public sealed class XmlSchedulingDataProcessorPlugin : Quartz.Extensibility.ISchedulerPlugin, Quartz.Jobs.IFileScanListener
+    {
+        public XmlSchedulingDataProcessorPlugin() { }
+        public XmlSchedulingDataProcessorPlugin(Microsoft.Extensions.Logging.ILogger<Quartz.Plugins.Xml.XmlSchedulingDataProcessorPlugin> logger, Quartz.Extensibility.ITypeLoader typeLoader, System.TimeProvider timeProvider) { }
+        public bool FailOnFileNotFound { get; }
+        public bool FailOnSchedulingError { get; }
+        public string FileNames { get; }
+        public string Name { get; }
+        [Quartz.TimeSpanParseRule(Quartz.TimeSpanParseRule.Seconds)]
+        public System.TimeSpan ScanInterval { get; }
+        public Quartz.IScheduler Scheduler { get; }
+        public System.Threading.Tasks.ValueTask FileUpdated(string fileName, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask Initialize(string pluginName, Quartz.IScheduler scheduler, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask ProcessFile(string filePath, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask Shutdown(System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask Start(System.Threading.CancellationToken cancellationToken = default) { }
+    }
+}

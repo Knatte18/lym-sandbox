@@ -1,0 +1,1198 @@
+#region License
+
+/*
+ * All content copyright Marko Lahma, unless otherwise indicated. All rights reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not
+ * use this file except in compliance with the License. You may obtain a copy
+ * of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+ * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+ * License for the specific language governing permissions and limitations
+ * under the License.
+ *
+ */
+
+#endregion
+
+using Quartz.Extensibility;
+
+namespace Quartz.Impl.AdoJobStore;
+
+/// <summary>
+/// This is the base interface for all driver delegate classes.
+/// </summary>
+/// <remarks>
+/// <para>
+/// This interface is very similar to the <see cref="IJobStore" />
+/// interface except each method has an additional <see cref="ConnectionAndTransactionHolder" />
+/// parameter.
+/// </para>
+/// <para>
+/// Unless a database driver has some <strong>extremely-DB-specific</strong>
+/// requirements, any IDriverDelegate implementation classes should extend the
+/// <see cref="StdAdoDelegate" /> class.
+/// </para>
+/// </remarks>
+/// <author><a href="mailto:jeff@binaryfeed.org">Jeffrey Wescott</a></author>
+/// <author>James House</author>
+/// <author>Marko Lahma (.NET)</author>
+public interface IDriverDelegate
+{
+    /// <summary>
+    /// Initializes the driver delegate with the settings it works from.
+    /// </summary>
+    /// <remarks>
+    /// Called once by the job store before the delegate is used. There is no default implementation:
+    /// a delegate that does not read the context has no table prefix, provider or serializer, and
+    /// would fail at its first statement rather than at startup.
+    /// </remarks>
+    /// <param name="context">The settings the store was configured with.</param>
+    void Initialize(DriverDelegateContext context);
+
+    /// <summary>
+    /// Update all triggers having one of the given states, to the given new state.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="newState">The new state for the triggers</param>
+    /// <param name="oldStates">The states a trigger must be in to be updated. Must not be empty.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>Number of rows updated</returns>
+    ValueTask<int> UpdateTriggerStatesFromOtherStates(
+        ConnectionAndTransactionHolder conn,
+        StoredTriggerState newState,
+        IReadOnlyCollection<StoredTriggerState> oldStates,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Select all of the triggers for jobs that are requesting recovery. The
+    /// returned trigger objects will have unique "recoverXXX" trigger names and
+    /// will be in the <see cref="SchedulerConstants.DefaultRecoveryGroup" /> trigger group.
+    /// </summary>
+    /// <remarks>
+    /// In order to preserve the ordering of the triggers, the fire time will be
+    /// set from the <i>ColumnFiredTime</i> column in the <i>TableFiredTriggers</i>
+    /// table. The caller is responsible for calling <see cref="IOperableTrigger.ComputeFirstFireTimeUtc" />
+    /// on each returned trigger. It is also up to the caller to insert the
+    /// returned triggers to ensure that they are fired.
+    /// </remarks>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>An array of <see cref="ITrigger" /> objects</returns>
+    ValueTask<List<IOperableTrigger>> SelectTriggersForRecoveringJobs(ConnectionAndTransactionHolder conn, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes the fired triggers the query selects. A query with no filter set deletes all of them.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="query">Which fired triggers to delete.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The number of rows deleted</returns>
+    ValueTask<int> DeleteFiredTriggers(
+        ConnectionAndTransactionHolder conn,
+        FiredTriggerQuery query,
+        CancellationToken cancellationToken = default);
+
+    //---------------------------------------------------------------------------
+    // jobs
+    //---------------------------------------------------------------------------
+
+    /// <summary>
+    /// Insert the job detail record.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="job">The job to insert.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>Number of rows inserted.</returns>
+    ValueTask<int> InsertJobDetail(
+        ConnectionAndTransactionHolder conn,
+        IJobDetail job,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Update the job detail record.
+    /// </summary>
+    /// <param name="conn">The DB Connection.</param>
+    /// <param name="job">The job to update.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>Number of rows updated.</returns>
+    ValueTask<int> UpdateJobDetail(
+        ConnectionAndTransactionHolder conn,
+        IJobDetail job,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Get the keys of all the triggers associated with the given job.
+    /// </summary>
+    /// <remarks>
+    /// Not a listing — <see cref="SelectTriggerHeaders" /> with a job filter is. This one serves the
+    /// pause/resume and removal mutation paths, which need every key of the job in one go so that they
+    /// can update them under the same lock, and which therefore must not be paged.
+    /// </remarks>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="jobKey">The key identifying the job.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    ValueTask<List<TriggerKey>> SelectTriggerKeysForJob(
+        ConnectionAndTransactionHolder conn,
+        JobKey jobKey,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Delete the job detail record for the given job.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="jobKey">The key identifying the job.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>the number of rows deleted</returns>
+    ValueTask<int> DeleteJobDetail(
+        ConnectionAndTransactionHolder conn,
+        JobKey jobKey,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Check whether or not the given job exists.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="jobKey">The key identifying the job.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>true if the job exists, false otherwise</returns>
+    ValueTask<bool> JobExists(
+        ConnectionAndTransactionHolder conn,
+        JobKey jobKey,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Update the job data map for the given job.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="job">The job.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>the number of rows updated</returns>
+    ValueTask<int> UpdateJobData(
+        ConnectionAndTransactionHolder conn,
+        IJobDetail job,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Select the JobDetail object for a given job name / group name.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="jobKey">The key identifying the job.</param>
+    /// <param name="typeLoader">The type loader.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The populated JobDetail object</returns>
+    ValueTask<IJobDetail?> SelectJobDetail(
+        ConnectionAndTransactionHolder conn,
+        JobKey jobKey,
+        ITypeLoader typeLoader,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Select the keys of all the jobs a group matcher selects.
+    /// </summary>
+    /// <remarks>
+    /// Not a listing — <see cref="SelectJobHeaders" /> is. This one serves the mutation paths, which
+    /// need every matching key in one go so that they can update them under the same lock, and which
+    /// therefore must not be paged.
+    /// </remarks>
+    /// <param name="conn">The DB Connection </param>
+    /// <param name="matcher">Criteria for matching groups.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The keys of the matching jobs.</returns>
+    ValueTask<List<JobKey>> SelectJobKeysInGroup(ConnectionAndTransactionHolder conn, GroupMatcher<JobKey> matcher, CancellationToken cancellationToken = default);
+
+    //---------------------------------------------------------------------------
+    // triggers
+    //---------------------------------------------------------------------------
+
+    /// <summary>
+    /// Insert the base trigger data.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="trigger">The trigger to insert.</param>
+    /// <param name="state">The state that the trigger should be stored in.</param>
+    /// <param name="jobDetail">The job detail.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The number of rows inserted</returns>
+    ValueTask<int> InsertTrigger(
+        ConnectionAndTransactionHolder conn,
+        IOperableTrigger trigger,
+        StoredTriggerState state,
+        IJobDetail jobDetail,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Insert the blob trigger data.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="trigger">The trigger to insert</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The number of rows inserted</returns>
+    ValueTask<int> InsertBlobTrigger(
+        ConnectionAndTransactionHolder conn,
+        IOperableTrigger trigger,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Update the base trigger data.
+    /// </summary>
+    /// <param name="conn">the DB Connection</param>
+    /// <param name="trigger">The trigger.</param>
+    /// <param name="state">The state.</param>
+    /// <param name="jobDetail">The job detail.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>the number of rows updated</returns>
+    ValueTask<int> UpdateTrigger(
+        ConnectionAndTransactionHolder conn,
+        IOperableTrigger trigger,
+        StoredTriggerState state,
+        IJobDetail jobDetail,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Update the blob trigger data.
+    /// </summary>
+    /// <param name="conn">the DB Connection</param>
+    /// <param name="trigger">The trigger.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>the number of rows updated</returns>
+    ValueTask<int> UpdateBlobTrigger(
+        ConnectionAndTransactionHolder conn,
+        IOperableTrigger trigger,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Check whether or not a trigger exists.
+    /// </summary>
+    /// <param name="conn">the DB Connection</param>
+    /// <param name="triggerKey">The key identifying the trigger.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>the number of rows updated</returns>
+    ValueTask<bool> TriggerExists(
+        ConnectionAndTransactionHolder conn,
+        TriggerKey triggerKey,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Update the state for a given trigger.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="triggerKey">The key identifying the trigger.</param>
+    /// <param name="state">The new state for the trigger.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns> the number of rows updated</returns>
+    ValueTask<int> UpdateTriggerState(
+        ConnectionAndTransactionHolder conn,
+        TriggerKey triggerKey,
+        StoredTriggerState state,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Update the given trigger to the given new state, if it is in the given
+    /// old state.
+    /// </summary>
+    /// <param name="conn">The DB connection</param>
+    /// <param name="triggerKey">The key identifying the trigger.</param>
+    /// <param name="newState">The new state for the trigger </param>
+    /// <param name="oldState">The old state the trigger must be in</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns> int the number of rows updated</returns>
+    ValueTask<int> UpdateTriggerStateFromOtherState(
+        ConnectionAndTransactionHolder conn,
+        TriggerKey triggerKey,
+        StoredTriggerState newState,
+        StoredTriggerState oldState,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Update the given trigger to the given new state, if it is one of the
+    /// given old states.
+    /// </summary>
+    /// <param name="conn">The DB connection</param>
+    /// <param name="triggerKey">The key identifying the trigger.</param>
+    /// <param name="newState">The new state for the trigger</param>
+    /// <param name="oldStates">The states the trigger must be in to be updated. Must not be empty.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns> int the number of rows updated
+    /// </returns>
+    ValueTask<int> UpdateTriggerStateFromOtherStates(
+        ConnectionAndTransactionHolder conn,
+        TriggerKey triggerKey,
+        StoredTriggerState newState,
+        IReadOnlyCollection<StoredTriggerState> oldStates,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Update the given trigger to the given new state, if it is in the given
+    /// old state and has the given next fire time.
+    /// </summary>
+    /// <param name="conn">The DB connection</param>
+    /// <param name="triggerKey">The key identifying the trigger.</param>
+    /// <param name="newState">The new state for the trigger </param>
+    /// <param name="oldState">The old state the trigger must be in</param>
+    /// <param name="nextFireTime">The next fire time the trigger must have</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns> int the number of rows updated</returns>
+    ValueTask<int> UpdateTriggerStateFromOtherStateWithNextFireTime(
+        ConnectionAndTransactionHolder conn,
+        TriggerKey triggerKey,
+        StoredTriggerState newState,
+        StoredTriggerState oldState,
+        DateTimeOffset nextFireTime,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Update all triggers the group matcher selects to the given new state, if they are in one of the
+    /// given old states.
+    /// </summary>
+    /// <remarks>
+    /// Matcher-based rather than query-based on purpose: this is the pause/resume mutation path, which
+    /// has to move every matching trigger under one lock and therefore cannot be paged.
+    /// </remarks>
+    /// <param name="conn">The DB connection</param>
+    /// <param name="matcher">Criteria for matching groups.</param>
+    /// <param name="newState">The new state for the trigger</param>
+    /// <param name="oldStates">The states a trigger must be in to be updated. Must not be empty.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The number of rows updated</returns>
+    ValueTask<int> UpdateTriggerGroupStateFromOtherStates(
+        ConnectionAndTransactionHolder conn,
+        GroupMatcher<TriggerKey> matcher,
+        StoredTriggerState newState,
+        IReadOnlyCollection<StoredTriggerState> oldStates,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Update all of the triggers the group matcher selects to the given new state, if they are in the
+    /// given old state.
+    /// </summary>
+    /// <remarks>
+    /// Matcher-based rather than query-based on purpose: this is the pause/resume mutation path, which
+    /// has to move every matching trigger under one lock and therefore cannot be paged.
+    /// </remarks>
+    /// <param name="conn">The DB connection</param>
+    /// <param name="matcher">Criteria for matching groups.</param>
+    /// <param name="newState">The new state for the trigger group</param>
+    /// <param name="oldState">The old state the triggers must be in.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns> int the number of rows updated</returns>
+    ValueTask<int> UpdateTriggerGroupStateFromOtherState(
+        ConnectionAndTransactionHolder conn,
+        GroupMatcher<TriggerKey> matcher,
+        StoredTriggerState newState,
+        StoredTriggerState oldState,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Update the states of all triggers associated with the given job.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="jobKey">The key identifying the job.</param>
+    /// <param name="state">The new state for the triggers.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The number of rows updated</returns>
+    ValueTask<int> UpdateTriggerStatesForJob(
+        ConnectionAndTransactionHolder conn,
+        JobKey jobKey,
+        StoredTriggerState state,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Update the states of any triggers associated with the given job, that
+    /// are the given current state.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="jobKey">The key identifying the job.</param>
+    /// <param name="newState">The new state for the triggers</param>
+    /// <param name="oldState">The old state of the triggers</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns> the number of rows updated</returns>
+    ValueTask<int> UpdateTriggerStatesForJobFromOtherState(
+        ConnectionAndTransactionHolder conn,
+        JobKey jobKey,
+        StoredTriggerState newState,
+        StoredTriggerState oldState,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Delete the BLOB trigger data for a trigger.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="triggerKey">The key identifying the trigger.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The number of rows deleted</returns>
+    ValueTask<int> DeleteBlobTrigger(
+        ConnectionAndTransactionHolder conn,
+        TriggerKey triggerKey,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Delete the base trigger data for a trigger.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="triggerKey">The key identifying the trigger.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns> the number of rows deleted </returns>
+    ValueTask<int> DeleteTrigger(
+        ConnectionAndTransactionHolder conn,
+        TriggerKey triggerKey,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Select the number of triggers associated with a given job.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="jobKey">The key identifying the job.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns> the number of triggers for the given job </returns>
+    ValueTask<int> CountTriggersForJob(
+        ConnectionAndTransactionHolder conn,
+        JobKey jobKey,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Select the job to which the trigger is associated.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="triggerKey">The key identifying the trigger.</param>
+    /// <param name="typeLoader">The type loader.</param>
+    /// <param name="loadJobType">
+    /// Whether to load the job's actual type. Removal does not need it, and in many cases the type no
+    /// longer exists by then, so removal passes <c>false</c> and gets a job detail carrying only the
+    /// recorded type name.
+    /// </param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    ValueTask<IJobDetail?> SelectJobForTrigger(ConnectionAndTransactionHolder conn,
+        TriggerKey triggerKey,
+        ITypeLoader typeLoader,
+        bool loadJobType,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Select the triggers for a job>
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="jobKey">The key identifying the job.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns> an array of <see cref="ITrigger" /> objects associated with a given job. </returns>
+    ValueTask<List<IOperableTrigger>> SelectTriggersForJob(ConnectionAndTransactionHolder conn, JobKey jobKey, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Select the triggers for a calendar
+    /// </summary>
+    /// <param name="conn">The DB Connection.</param>
+    /// <param name="calendarName">Name of the calendar.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>
+    /// An array of <see cref="ITrigger" /> objects associated with a given job.
+    /// </returns>
+    ValueTask<List<IOperableTrigger>> SelectTriggersForCalendar(ConnectionAndTransactionHolder conn, string calendarName, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Select a trigger.
+    /// </summary>
+    /// <param name="conn">The DB Connection.</param>
+    /// <param name="triggerKey">The key identifying the trigger.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The <see cref="ITrigger" /> object.
+    /// </returns>
+    ValueTask<IOperableTrigger?> SelectTrigger(ConnectionAndTransactionHolder conn, TriggerKey triggerKey, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Select a trigger's JobDataMap.
+    /// </summary>
+    /// <param name="conn">The DB Connection.</param>
+    /// <param name="triggerKey">The key identifying the trigger.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The <see cref="JobDataMap" /> of the Trigger, never null, but possibly empty.</returns>
+    ValueTask<JobDataMap> SelectTriggerJobDataMap(ConnectionAndTransactionHolder conn, TriggerKey triggerKey, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Select a trigger's state value.
+    /// </summary>
+    /// <param name="conn">The DB Connection.</param>
+    /// <param name="triggerKey">The key identifying the trigger.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>
+    /// The trigger's stored state, or <see cref="StoredTriggerState.Deleted" /> when no such trigger
+    /// exists.
+    /// </returns>
+    ValueTask<StoredTriggerState> SelectTriggerState(ConnectionAndTransactionHolder conn, TriggerKey triggerKey, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Select the stored state, next fire time and job of one trigger, in a single statement.
+    /// </summary>
+    /// <param name="conn">The DB Connection.</param>
+    /// <param name="triggerKey">The key identifying the trigger.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>
+    /// The trigger's header, or <see langword="null" /> when no such trigger exists.
+    /// </returns>
+    ValueTask<StoredTriggerHeader?> SelectTriggerHeader(ConnectionAndTransactionHolder conn, TriggerKey triggerKey, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Select all trigger group names a group matcher selects. Pass
+    /// <see cref="GroupMatcher{TKey}.AnyGroup" /> for every group.
+    /// </summary>
+    /// <remarks>
+    /// Not a listing — <see cref="SelectTriggerGroups" /> with a <see cref="TriggerGroupQuery" /> is.
+    /// This one serves the pause/resume mutation paths, which need every matching group in one go so
+    /// that they can update them under the same lock, and which therefore must not be paged.
+    /// </remarks>
+    /// <param name="conn">The DB Connection.</param>
+    /// <param name="matcher">The matcher to apply for searching.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The names of the matching groups.</returns>
+    ValueTask<List<string>> SelectTriggerGroupNames(ConnectionAndTransactionHolder conn, GroupMatcher<TriggerKey> matcher, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Select the keys of all the triggers a group matcher selects.
+    /// </summary>
+    /// <remarks>
+    /// Not a listing — <see cref="SelectTriggerHeaders" /> is. This one serves the pause/resume
+    /// mutation paths, which need every matching key in one go so that they can update them under the
+    /// same lock, and which therefore must not be paged.
+    /// </remarks>
+    /// <param name="conn">The DB Connection.</param>
+    /// <param name="matcher">Criteria for matching groups.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The keys of the matching triggers.</returns>
+    ValueTask<List<TriggerKey>> SelectTriggerKeysInGroup(ConnectionAndTransactionHolder conn, GroupMatcher<TriggerKey> matcher, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Select all the triggers in a given state.
+    /// </summary>
+    /// <param name="conn">The DB Connection.</param>
+    /// <param name="state">The state the triggers must be in.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>An array of trigger <see cref="TriggerKey" />s.</returns>
+    ValueTask<List<TriggerKey>> SelectTriggersInState(ConnectionAndTransactionHolder conn, StoredTriggerState state, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Inserts the paused trigger group.
+    /// </summary>
+    /// <param name="conn">The conn.</param>
+    /// <param name="groupName">Name of the group.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns></returns>
+    ValueTask<int> InsertPausedTriggerGroup(
+        ConnectionAndTransactionHolder conn,
+        string groupName,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes the paused trigger groups the matcher selects. A single group is
+    /// <see cref="GroupMatcher{TKey}.GroupEquals" />.
+    /// </summary>
+    /// <param name="conn">The database connection.</param>
+    /// <param name="matcher">Criteria for matching groups.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns></returns>
+    ValueTask<int> DeletePausedTriggerGroup(
+        ConnectionAndTransactionHolder conn,
+        GroupMatcher<TriggerKey> matcher,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Determines whether the specified trigger group is paused.
+    /// </summary>
+    /// <param name="conn">The conn.</param>
+    /// <param name="groupName">Name of the group.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>
+    /// 	<c>true</c> if trigger group is paused; otherwise, <c>false</c>.
+    /// </returns>
+    ValueTask<bool> IsTriggerGroupPaused(
+        ConnectionAndTransactionHolder conn,
+        string groupName,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Records that a job group is paused.
+    /// </summary>
+    /// <remarks>
+    /// The row is what makes the pause outlive the process and reach the other nodes of a cluster,
+    /// and what a caller adding a job to the group later reads. The table's primary key rejects a
+    /// duplicate, so callers check first — under the trigger-access lock, which is what keeps two
+    /// nodes pausing the same group from racing.
+    /// </remarks>
+    /// <param name="conn">The database connection.</param>
+    /// <param name="groupName">Name of the group.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The number of rows inserted.</returns>
+    ValueTask<int> InsertPausedJobGroup(
+        ConnectionAndTransactionHolder conn,
+        string groupName,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes the paused job groups the matcher selects. A single group is
+    /// <see cref="GroupMatcher{TKey}.GroupEquals" />.
+    /// </summary>
+    /// <param name="conn">The database connection.</param>
+    /// <param name="matcher">Criteria for matching groups.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The number of rows deleted.</returns>
+    ValueTask<int> DeletePausedJobGroup(
+        ConnectionAndTransactionHolder conn,
+        GroupMatcher<JobKey> matcher,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Determines whether the specified job group is paused.
+    /// </summary>
+    /// <param name="conn">The database connection.</param>
+    /// <param name="groupName">Name of the group.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>
+    /// 	<c>true</c> if the job group is paused; otherwise, <c>false</c>.
+    /// </returns>
+    ValueTask<bool> IsJobGroupPaused(
+        ConnectionAndTransactionHolder conn,
+        string groupName,
+        CancellationToken cancellationToken = default);
+
+    //---------------------------------------------------------------------------
+    // calendars
+    //---------------------------------------------------------------------------
+
+    /// <summary>
+    /// Insert a new calendar.
+    /// </summary>
+    /// <param name="conn">The DB Connection.</param>
+    /// <param name="calendarName">The name for the new calendar.</param>
+    /// <param name="calendar">The calendar.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The number of rows inserted.</returns>
+    ValueTask<int> InsertCalendar(
+        ConnectionAndTransactionHolder conn,
+        string calendarName,
+        ICalendar calendar,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Update a calendar.
+    /// </summary>
+    /// <param name="conn">The DB Connection.</param>
+    /// <param name="calendarName">The name for the new calendar.</param>
+    /// <param name="calendar">The calendar.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The number of rows updated.</returns>
+    ValueTask<int> UpdateCalendar(
+        ConnectionAndTransactionHolder conn,
+        string calendarName,
+        ICalendar calendar,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Check whether or not a calendar exists.
+    /// </summary>
+    /// <param name="conn">The DB Connection.</param>
+    /// <param name="calendarName">The name of the calendar.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>true if the trigger exists, false otherwise.</returns>
+    ValueTask<bool> CalendarExists(
+        ConnectionAndTransactionHolder conn,
+        string calendarName,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Select a calendar.
+    /// </summary>
+    /// <param name="conn">The DB Connection.</param>
+    /// <param name="calendarName">The name of the calendar.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The Calendar.</returns>
+    ValueTask<ICalendar?> SelectCalendar(ConnectionAndTransactionHolder conn,
+        string calendarName,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Check whether or not a calendar is referenced by any triggers.
+    /// </summary>
+    /// <param name="conn">The DB Connection.</param>
+    /// <param name="calendarName">The name of the calendar.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>true if any triggers reference the calendar, false otherwise</returns>
+    ValueTask<bool> CalendarIsReferenced(
+        ConnectionAndTransactionHolder conn,
+        string calendarName,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Delete a calendar.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="calendarName">The name of the trigger.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The number of rows deleted.</returns>
+    ValueTask<int> DeleteCalendar(
+        ConnectionAndTransactionHolder conn,
+        string calendarName,
+        CancellationToken cancellationToken = default);
+
+    //---------------------------------------------------------------------------
+    // trigger firing
+    //---------------------------------------------------------------------------
+
+    /// <summary>
+    /// Insert a fired trigger.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="trigger">The trigger.</param>
+    /// <param name="state">The state that the trigger should be stored in.</param>
+    /// <param name="jobDetail">The job detail.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The number of rows inserted.</returns>
+    ValueTask<int> InsertFiredTrigger(
+        ConnectionAndTransactionHolder conn,
+        IOperableTrigger trigger,
+        StoredTriggerState state,
+        IJobDetail? jobDetail,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Selects the states of the fired-trigger records the query selects. A query with no filter set
+    /// selects all of them.
+    /// </summary>
+    /// <remarks>
+    /// Not a listing — <see cref="SelectFireInstances" /> is. This one is the whole set, every column,
+    /// for the maintenance passes that have to see all of it.
+    /// </remarks>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="query">Which fired triggers to select.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>A list of FiredTriggerRecord objects.</returns>
+    ValueTask<List<FiredTriggerRecord>> SelectFiredTriggerRecords(
+        ConnectionAndTransactionHolder conn,
+        FiredTriggerQuery query,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Checks whether a job is currently being executed (has a fired trigger in EXECUTING state).
+    /// Used to enforce <see cref="DisallowConcurrentExecutionAttribute"/> across cluster nodes.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="jobKey">The key identifying the job.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    ValueTask<bool> IsJobCurrentlyExecuting(
+        ConnectionAndTransactionHolder conn,
+        JobKey jobKey,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Selects a trigger's stored state together with whether it currently has an execution in flight.
+    /// </summary>
+    /// <returns>
+    /// The trigger's state and execution, or <see cref="TriggerExecutionState.NotFound" /> when no such
+    /// trigger exists.
+    /// </returns>
+    ValueTask<TriggerExecutionState> SelectTriggerStateWithExecuting(
+        ConnectionAndTransactionHolder conn,
+        TriggerKey triggerKey,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Delete a fired trigger.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="entryId">The fired trigger entry to delete.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The number of rows deleted.</returns>
+    ValueTask<int> DeleteFiredTrigger(
+        ConnectionAndTransactionHolder conn,
+        string entryId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Insert a scheduler-instance state record.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="instanceId">The instance id.</param>
+    /// <param name="checkInTime">The check in time.</param>
+    /// <param name="interval">The interval.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The number of inserted rows.</returns>
+    ValueTask<int> InsertSchedulerState(
+        ConnectionAndTransactionHolder conn,
+        string instanceId,
+        DateTimeOffset checkInTime,
+        TimeSpan interval,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Delete a scheduler-instance state record.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="instanceId">The instance id.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The number of deleted rows.</returns>
+    ValueTask<int> DeleteSchedulerState(
+        ConnectionAndTransactionHolder conn,
+        string instanceId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Update a scheduler-instance state record.
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="instanceId">The instance id.</param>
+    /// <param name="checkInTime">The check in time.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The number of updated rows.</returns>
+    ValueTask<int> UpdateSchedulerState(
+        ConnectionAndTransactionHolder conn,
+        string instanceId,
+        DateTimeOffset checkInTime,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// A List of all current <see cref="SchedulerStateRecord" />s.
+    /// <para>
+    /// If instanceId is not null, then only the record for the identified
+    /// instance will be returned.
+    /// </para>
+    /// </summary>
+    /// <param name="conn">The DB Connection</param>
+    /// <param name="instanceId">The instance id, or <see langword="null" /> for every instance.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns></returns>
+    ValueTask<List<SchedulerStateRecord>> SelectSchedulerStateRecords(
+        ConnectionAndTransactionHolder conn,
+        string? instanceId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Selects the next triggers to fire, in ascending order of fire time and then descending by
+    /// priority.
+    /// </summary>
+    /// <param name="conn">The DB connection.</param>
+    /// <param name="criteria">What to acquire, and how much of it.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>A (never null, possibly empty) list of the next triggers to be fired.</returns>
+    ValueTask<List<TriggerAcquireResult>> SelectTriggersToAcquire(
+        ConnectionAndTransactionHolder conn,
+        TriggerAcquisitionCriteria criteria,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Counts what the cluster currently holds in flight for each (execution group, trigger group)
+    /// pair, which is what a <see cref="ExecutionLimitScope.Cluster" /> execution limit is counted
+    /// against.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The answer is an aggregate over the fired-triggers table, whose rows already have exactly the
+    /// lifetime a reservation needs: written when a trigger is acquired, updated when it fires, deleted
+    /// when it completes or when cluster recovery cleans up after the node that owned it. So the count
+    /// includes a peer's reservation that has not started yet, and a dead node's rows keep holding
+    /// slots until recovery clears them — under-serving the quota rather than over-serving it, which is
+    /// the safe direction.
+    /// </para>
+    /// <para>
+    /// Both group names are returned because the limits derive their key from the pair; see
+    /// <see cref="ExecutionGroupInFlight" />. Rows are bounded by the distinct pairs currently in
+    /// flight, not by the size of the schedule.
+    /// </para>
+    /// </remarks>
+    /// <param name="conn">The DB connection.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>One entry per distinct pair with work in flight; empty when the cluster is idle.</returns>
+    ValueTask<List<ExecutionGroupInFlight>> SelectExecutionGroupsInFlight(
+        ConnectionAndTransactionHolder conn,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Select the distinct instance names of all fired-trigger records.
+    /// </summary>
+    /// <remarks>
+    /// This is useful when trying to identify orphaned fired triggers (a
+    /// fired trigger without a scheduler state record.)
+    /// </remarks>
+    /// <param name="conn">The conn.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns></returns>
+    ValueTask<List<string>> SelectFiredTriggerInstanceNames(
+        ConnectionAndTransactionHolder conn,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Counts the triggers in the given state that missed their scheduled fire time.
+    /// </summary>
+    /// <param name="conn">The DB connection.</param>
+    /// <param name="state">The trigger state to scan.</param>
+    /// <param name="misfireTime">Triggers whose next fire time is before this are misfired.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns></returns>
+    ValueTask<int> CountMisfiredTriggersInState(
+        ConnectionAndTransactionHolder conn,
+        StoredTriggerState state,
+        DateTimeOffset misfireTime,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Updates status of a trigger.
+    /// </summary>
+    /// <param name="conn">The database connection.</param>
+    /// <param name="trigger">Trigger to update.</param>
+    /// <param name="state">The new state.</param>
+    /// <param name="job">Job associated with the trigger.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The amount of triggers that matched the update.</returns>
+    ValueTask<int> UpdateFiredTrigger(
+        ConnectionAndTransactionHolder conn,
+        IOperableTrigger trigger,
+        StoredTriggerState state,
+        IJobDetail job,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Clear (delete!) all scheduling data - all <see cref="IJob"/>s, <see cref="ITrigger" />s
+    /// <see cref="ICalendar" />s.
+    /// </summary>
+    /// <param name="conn"></param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    ValueTask ClearData(
+        ConnectionAndTransactionHolder conn,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Updates the misfire original fire time for the given trigger.
+    /// </summary>
+    ValueTask UpdateMisfireOriginalFireTime(
+        ConnectionAndTransactionHolder conn,
+        TriggerKey triggerKey,
+        DateTimeOffset? fireTime,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Clears the misfire original fire time for the given trigger.
+    /// </summary>
+    ValueTask ClearMisfireOriginalFireTime(
+        ConnectionAndTransactionHolder conn,
+        TriggerKey triggerKey,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Performs a targeted UPDATE of only the columns that change during misfire recovery,
+    /// bypassing the heavyweight <c>AddTrigger</c> / <c>UpdateTrigger</c> path which
+    /// performs many unnecessary SELECTs (existence check, pause-group checks, job retrieval,
+    /// trigger-type lookup) that are redundant for a trigger known to be in WAITING state.
+    /// </summary>
+    /// <param name="conn">The DB connection.</param>
+    /// <param name="trigger">The trigger after <c>UpdateAfterMisfire</c> has been applied in-memory.</param>
+    /// <param name="newState">The new trigger state to persist (e.g. WAITING, COMPLETE, BLOCKED).</param>
+    /// <param name="misfireOriginalFireTime">
+    /// The original scheduled fire time for "fire now" misfire policies. When non-<c>null</c>,
+    /// the value is written to the MISFIRE_ORIG_FIRE_TIME column. <c>null</c> leaves the column
+    /// unchanged, preserving any previously stored original fire time.
+    /// </param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    ValueTask UpdateMisfiredTrigger(
+        ConnectionAndTransactionHolder conn,
+        IOperableTrigger trigger,
+        StoredTriggerState newState,
+        DateTimeOffset? misfireOriginalFireTime,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Selects the misfired triggers to recover as fully populated triggers, rather than as keys that the
+    /// caller then has to read back one at a time. Same predicate and ordering as
+    /// <see cref="CountMisfiredTriggersInState" />.
+    /// </summary>
+    /// <param name="conn">The DB connection.</param>
+    /// <param name="state">The trigger state to scan (<see cref="StoredTriggerState.Waiting" />).</param>
+    /// <param name="misfireTime">Triggers whose next fire time is before this are misfired.</param>
+    /// <param name="count">Maximum number of triggers to return, or -1 for all of them.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    ValueTask<MisfiredTriggerBatch> SelectMisfiredTriggersToRecover(
+        ConnectionAndTransactionHolder conn,
+        StoredTriggerState state,
+        DateTimeOffset misfireTime,
+        int count,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Applies a whole batch of misfire updates. Semantically identical to calling
+    /// <see cref="UpdateMisfiredTrigger" /> once per entry, but collapses the statements into a single
+    /// round-trip on providers that support batching.
+    /// </summary>
+    /// <param name="conn">The DB connection.</param>
+    /// <param name="updates">The triggers, after <c>UpdateAfterMisfire</c> has been applied in-memory.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    ValueTask UpdateMisfiredTriggers(
+        ConnectionAndTransactionHolder conn,
+        IReadOnlyList<MisfiredTriggerUpdate> updates,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Updates the preferred node columns for a trigger only when they still hold the expected
+    /// values (compare-and-swap). Used by the auto-pin claim/steal in TriggerFired so a concurrent
+    /// re-pin or clear (e.g. via UpdateTriggerDetails between acquisition and firing) wins over the
+    /// claim instead of being clobbered by it.
+    /// </summary>
+    /// <param name="conn">The DB connection.</param>
+    /// <param name="triggerKey">The key identifying the trigger.</param>
+    /// <param name="transition">The pin the row must still hold, and the one to put in its place.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>Number of rows updated: 1 when the claim succeeded, 0 when the value changed concurrently.</returns>
+    ValueTask<int> UpdateTriggerPreferredNodeConditional(
+        ConnectionAndTransactionHolder conn,
+        TriggerKey triggerKey,
+        PreferredNodeTransition transition,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Releases all auto-claimed pins belonging to a dead node back to the given value
+    /// (batch UPDATE). Explicit pins are left untouched. Used during ClusterRecover to implement
+    /// sticky failover.
+    /// </summary>
+    ValueTask<int> RepinTriggersFromDeadNode(
+        ConnectionAndTransactionHolder conn,
+        string oldPreferredNode,
+        string newPreferredNode,
+        CancellationToken cancellationToken = default);
+
+    //---------------------------------------------------------------------------
+    // paged listings and batch reads
+    //---------------------------------------------------------------------------
+
+    /// <summary>
+    /// Selects one page of job listing entries, ordered by group and then name.
+    /// </summary>
+    /// <remarks>
+    /// The listing does not read or deserialize JOB_DATA, and does not load the job type — the header
+    /// carries the recorded type name as a string.
+    /// </remarks>
+    /// <param name="conn">The DB connection.</param>
+    /// <param name="query">What to select and which page of it to return.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    ValueTask<PagedResult<JobHeader>> SelectJobHeaders(
+        ConnectionAndTransactionHolder conn,
+        JobQuery query,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Selects one page of trigger listing entries, ordered by group and then name.
+    /// </summary>
+    /// <remarks>
+    /// The listing reads the TRIGGERS row only: no type table, no BLOB, no JOB_DATA.
+    /// </remarks>
+    /// <param name="conn">The DB connection.</param>
+    /// <param name="query">What to select and which page of it to return.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    ValueTask<PagedResult<TriggerHeader>> SelectTriggerHeaders(
+        ConnectionAndTransactionHolder conn,
+        TriggerQuery query,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Selects one page of fire instances, ordered by trigger group, then trigger name, then entry id.
+    /// </summary>
+    /// <remarks>
+    /// The listing reads the FIRED_TRIGGERS row only, and only the columns
+    /// <see cref="FireInstance" /> projects — not the concurrency and recovery flags that
+    /// <see cref="SelectFiredTriggerRecords" /> reads for the recovery passes. The entry id is part of
+    /// the ordering because trigger group and name do not identify a row here: one trigger can have
+    /// several firings at once.
+    /// </remarks>
+    /// <param name="conn">The DB connection.</param>
+    /// <param name="query">What to select and which page of it to return.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    ValueTask<PagedResult<FireInstance>> SelectFireInstances(
+        ConnectionAndTransactionHolder conn,
+        FireInstanceQuery query,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Selects one page of job groups, ordered by name.
+    /// </summary>
+    /// <remarks>
+    /// A query for paused groups only reads PAUSED_JOB_GRPS, so it reports a paused group that
+    /// currently holds no jobs as well. That table has no counterpart to
+    /// <see cref="AdoConstants.AllGroupsPaused" />: pause-all is a trigger operation and writes no
+    /// marker row here.
+    /// </remarks>
+    /// <param name="conn">The DB connection.</param>
+    /// <param name="query">What to select and which page of it to return.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    ValueTask<PagedResult<JobGroup>> SelectJobGroups(
+        ConnectionAndTransactionHolder conn,
+        JobGroupQuery query,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Selects one page of trigger groups, ordered by name.
+    /// </summary>
+    /// <remarks>
+    /// A query for paused groups only reads PAUSED_TRIGGER_GRPS, so it reports a paused group that
+    /// currently has no triggers as well. It must not report
+    /// <see cref="AdoConstants.AllGroupsPaused" />: that row records "everything is paused" and is not
+    /// a group any trigger can belong to.
+    /// </remarks>
+    /// <param name="conn">The DB connection.</param>
+    /// <param name="query">What to select and which page of it to return.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    ValueTask<PagedResult<TriggerGroup>> SelectTriggerGroups(
+        ConnectionAndTransactionHolder conn,
+        TriggerGroupQuery query,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Selects one page of calendar names, ordered by name.
+    /// </summary>
+    /// <param name="conn">The DB connection.</param>
+    /// <param name="query">Which names to select and which page of them to return.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    ValueTask<PagedResult<string>> SelectCalendarNames(
+        ConnectionAndTransactionHolder conn,
+        CalendarQuery query,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Selects several jobs at once, chunking the keys into as few statements as the provider's
+    /// parameter ceiling allows. Keys that have no row are simply absent from the result.
+    /// </summary>
+    /// <param name="conn">The DB connection.</param>
+    /// <param name="jobKeys">The keys of the jobs to select.</param>
+    /// <param name="typeLoader">The type loader.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    ValueTask<List<IJobDetail>> SelectJobDetails(
+        ConnectionAndTransactionHolder conn,
+        IReadOnlyCollection<JobKey> jobKeys,
+        ITypeLoader typeLoader,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Selects several triggers at once, chunking the keys into as few statements as the provider's
+    /// parameter ceiling allows. Keys that have no row are simply absent from the result.
+    /// </summary>
+    /// <param name="conn">The DB connection.</param>
+    /// <param name="triggerKeys">The keys of the triggers to select.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    ValueTask<List<IOperableTrigger>> SelectTriggers(
+        ConnectionAndTransactionHolder conn,
+        IReadOnlyCollection<TriggerKey> triggerKeys,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Verifies that the schema objects this delegate reads and writes are there, and reports how many
+    /// were checked.
+    /// </summary>
+    /// <remarks>
+    /// Called at startup when <c>PerformSchemaValidation</c> is on, so that a missing or mis-prefixed
+    /// table is reported once, by name, instead of as the first failing operation. A delegate that owns
+    /// tables of its own checks those too.
+    /// </remarks>
+    /// <param name="conn">The DB connection.</param>
+    /// <param name="cancellationToken">The cancellation instruction.</param>
+    /// <returns>The number of schema objects validated.</returns>
+    /// <exception cref="JobPersistenceException">An object could not be queried.</exception>
+    ValueTask<int> ValidateSchema(
+        ConnectionAndTransactionHolder conn,
+        CancellationToken cancellationToken = default);
+}

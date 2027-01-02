@@ -1,0 +1,350 @@
+@page "/quartz/jobs/{Group}/{Name}"
+@using Microsoft.Extensions.Options
+@using Quartz
+@using Quartz.Dashboard.Components.Shared
+@using Quartz.Dashboard.Services
+@implements IDisposable
+@inject IQuartzApiClient Api
+@inject SchedulerState Scheduler
+@inject IOptions<QuartzDashboardOptions> Options
+@inject NavigationManager Navigation
+@inject ToastService Toasts
+@inject DashboardActionLogService ActionLog
+
+<div class="qz-page">
+    <h1>Job Detail</h1>
+
+    @if (_isLoading)
+    {
+        <LoadingSpinner />
+    }
+    else if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <ErrorAlert Message="@_error" OnRetry="LoadDataAsync" />
+    }
+    else if (_job is null)
+    {
+        <p class="qz-muted">Job not found.</p>
+    }
+    else
+    {
+        <div class="qz-row">
+            <KeyBadge GroupName="@Group" ItemName="@Name" />
+            <a class="qz-details-link" href="@GetHistoryPathForJob(Group, Name)">View execution history</a>
+            @if (!IsReadOnly)
+            {
+                <div class="qz-actions">
+                    <button type="button" class="qz-button" @onclick="PauseAsync">Pause</button>
+                    <button type="button" class="qz-button" @onclick="ResumeAsync">Resume</button>
+                    <button type="button" class="qz-button qz-button-primary" @onclick="TriggerAsync">Trigger now</button>
+                    <button type="button" class="qz-button qz-button-danger" @onclick="PromptDelete">Delete</button>
+                </div>
+            }
+        </div>
+
+        <table class="qz-table">
+            <tbody>
+                <tr><th>Type</th><td>@_job.JobType</td></tr>
+                <tr><th>Description</th><td>@_job.Description</td></tr>
+                <tr><th>Durable</th><td>@_job.Durable</td></tr>
+                <tr><th>Requests Recovery</th><td>@_job.RequestsRecovery</td></tr>
+                <tr><th>Disallow Concurrent Execution</th><td>@_job.ConcurrentExecutionDisallowed</td></tr>
+                <tr><th>Persist JobDataAfterExecution</th><td>@_job.PersistJobDataAfterExecution</td></tr>
+            </tbody>
+        </table>
+
+        <h2>JobDataMap</h2>
+        <JobDataMapEditor DataMap="@JobDataMap" ReadOnly="true" />
+        @if (!IsReadOnly)
+        {
+            <h2>Trigger with JobDataMap overrides</h2>
+            <p class="qz-muted">Provide optional override values that will be merged for this trigger run.</p>
+            <JobDataMapEditor DataMap="@_triggerDataMap" ReadOnly="false" />
+            <div class="qz-actions qz-group-actions">
+                <button type="button" class="qz-button qz-button-primary" @onclick="TriggerWithDataAsync">Trigger with overrides</button>
+                <button type="button" class="qz-button" @onclick="ResetTriggerDataMapAsync">Reset</button>
+            </div>
+        }
+
+        <h2>Associated triggers</h2>
+        @if (_triggers.Count == 0)
+        {
+            <p class="qz-muted">No associated triggers.</p>
+        }
+        else
+        {
+            <table class="qz-table">
+                <thead>
+                    <tr>
+                        <th>Trigger</th>
+                        <th>Type</th>
+                        <th>Schedule</th>
+                        <th>State</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (TriggerHeaderDto trigger in _triggers)
+                    {
+                        string triggerGroup = trigger.Group;
+                        string triggerName = trigger.Name;
+                        string triggerType = trigger.TriggerType ?? string.Empty;
+                        string triggerSchedule = trigger.ScheduleSummary ?? string.Empty;
+                        string triggerState = trigger.State?.ToString() ?? "Unknown";
+                        <tr>
+                            <td>
+                                <a href="@GetTriggerPath(triggerGroup, triggerName)">
+                                    <KeyBadge GroupName="@triggerGroup" ItemName="@triggerName" />
+                                </a>
+                            </td>
+                            <td>@(triggerType is { Length: > 0 } ? triggerType : "—")</td>
+                            <td>@(triggerSchedule is { Length: > 0 } ? triggerSchedule : "—")</td>
+                            <td><StateIndicator State="@triggerState" /></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    }
+</div>
+
+<ConfirmDialog IsOpen="@_showDeleteConfirm"
+               Title="Delete job"
+               Message="@($"Delete {DisplayValueHelper.FormatKey(Group, Name)}? This cannot be undone.")"
+               OnConfirm="DeleteAsync"
+               OnCancel="CancelDeleteAsync" />
+
+@code {
+    private bool _isLoading = true;
+    private string? _error;
+    private JobDetailDto? _job;
+    private readonly List<TriggerHeaderDto> _triggers = [];
+    private bool _showDeleteConfirm;
+    private JobDataMap _triggerDataMap = new();
+
+    [Parameter]
+    public string Group { get; set; } = string.Empty;
+
+    [Parameter]
+    public string Name { get; set; } = string.Empty;
+
+    private bool IsReadOnly => Options.Value.ReadOnly;
+
+    private JobKeyDto JobKey => new(Group, Name);
+
+    private JobDataMap? JobDataMap => _job?.JobDataMap;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Scheduler.OnSchedulerChanged += OnSchedulerChanged;
+        await LoadDataAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadDataAsync();
+    }
+
+    private async void OnSchedulerChanged(object? sender, EventArgs e)
+    {
+        await LoadDataAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task LoadDataAsync()
+    {
+        _isLoading = true;
+        _error = null;
+
+        try
+        {
+            _job = null;
+            _triggers.Clear();
+
+            string? schedulerName = Scheduler.ActiveSchedulerName;
+            if (string.IsNullOrWhiteSpace(schedulerName))
+            {
+                return;
+            }
+
+            _job = await Api.GetJob(schedulerName, JobKey);
+            _triggerDataMap = CloneJobDataMap(JobDataMap);
+            _triggers.AddRange(await Api.GetJobTriggers(schedulerName, JobKey));
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private string GetTriggerPath(string group, string name)
+    {
+        return DashboardLink.To(Options.Value, "triggers/" + Uri.EscapeDataString(group) + "/" + Uri.EscapeDataString(name));
+    }
+
+    private string GetHistoryPathForJob(string group, string name)
+    {
+        string filterValue = Uri.EscapeDataString(DisplayValueHelper.FormatKey(group, name));
+        return DashboardLink.To(Options.Value, "history?job=" + filterValue);
+    }
+
+    private Task PauseAsync()
+    {
+        return ExecuteMutatingActionAsync(
+            () => Api.PauseJob(Scheduler.ActiveSchedulerName!, JobKey),
+            "Paused job " + DisplayValueHelper.FormatKey(Group, Name) + ".",
+            "Job " + DisplayValueHelper.FormatKey(Group, Name) + " was not paused - it no longer exists.",
+            actionName: "PauseJob",
+            target: DisplayValueHelper.FormatKey(Group, Name));
+    }
+
+    private Task ResumeAsync()
+    {
+        return ExecuteMutatingActionAsync(
+            () => Api.ResumeJob(Scheduler.ActiveSchedulerName!, JobKey),
+            "Resumed job " + DisplayValueHelper.FormatKey(Group, Name) + ".",
+            "Job " + DisplayValueHelper.FormatKey(Group, Name) + " was not resumed - it no longer exists.",
+            actionName: "ResumeJob",
+            target: DisplayValueHelper.FormatKey(Group, Name));
+    }
+
+    private Task TriggerAsync()
+    {
+        return ExecuteMutatingActionAsync(
+            () => Api.TriggerJob(Scheduler.ActiveSchedulerName!, JobKey),
+            "Triggered job " + DisplayValueHelper.FormatKey(Group, Name) + ".",
+            actionName: "TriggerJob",
+            target: DisplayValueHelper.FormatKey(Group, Name));
+    }
+
+    private Task TriggerWithDataAsync()
+    {
+        return ExecuteMutatingActionAsync(
+            () => Api.TriggerJobWithData(Scheduler.ActiveSchedulerName!, JobKey, _triggerDataMap),
+            "Triggered job " + DisplayValueHelper.FormatKey(Group, Name) + " with overrides.",
+            actionName: "TriggerJobWithData",
+            target: DisplayValueHelper.FormatKey(Group, Name));
+    }
+
+    private Task ResetTriggerDataMapAsync()
+    {
+        _triggerDataMap = CloneJobDataMap(JobDataMap);
+        return Task.CompletedTask;
+    }
+
+    private void PromptDelete()
+    {
+        _showDeleteConfirm = true;
+    }
+
+    private async Task DeleteAsync()
+    {
+        bool succeeded = await ExecuteMutatingActionAsync(
+            () => Api.DeleteJob(Scheduler.ActiveSchedulerName!, JobKey),
+            "Deleted job " + DisplayValueHelper.FormatKey(Group, Name) + ".",
+            actionName: "DeleteJob",
+            target: DisplayValueHelper.FormatKey(Group, Name));
+        _showDeleteConfirm = false;
+        if (succeeded)
+        {
+            Navigation.NavigateTo(DashboardLink.To(Options.Value, "jobs"));
+        }
+    }
+
+    private Task CancelDeleteAsync()
+    {
+        _showDeleteConfirm = false;
+        return Task.CompletedTask;
+    }
+
+    private async Task<bool> ExecuteMutatingActionAsync(
+        Func<ValueTask> operation,
+        string successMessage,
+        string actionName,
+        string target)
+    {
+        string? schedulerName = Scheduler.ActiveSchedulerName;
+        if (IsReadOnly || string.IsNullOrWhiteSpace(schedulerName))
+        {
+            return false;
+        }
+
+        try
+        {
+            await operation();
+            ActionLog.Record(schedulerName, actionName, target, succeeded: true);
+            Toasts.Success(successMessage);
+            await LoadDataAsync();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            ActionLog.Record(schedulerName, actionName, target, succeeded: false, ex.Message);
+            Toasts.Error(ex.Message);
+            return false;
+        }
+    }
+
+    private async Task<bool> ExecuteMutatingActionAsync(
+        Func<ValueTask<bool>> operation,
+        string successMessage,
+        string noOpMessage,
+        string actionName,
+        string target)
+    {
+        string? schedulerName = Scheduler.ActiveSchedulerName;
+        if (IsReadOnly || string.IsNullOrWhiteSpace(schedulerName))
+        {
+            return false;
+        }
+
+        try
+        {
+            bool applied = await operation();
+            ActionLog.Record(schedulerName, actionName, target, succeeded: applied);
+            if (applied)
+            {
+                Toasts.Success(successMessage);
+            }
+            else
+            {
+                Toasts.Info(noOpMessage);
+            }
+            await LoadDataAsync();
+            return applied;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            ActionLog.Record(schedulerName, actionName, target, succeeded: false, ex.Message);
+            Toasts.Error(ex.Message);
+            return false;
+        }
+    }
+
+    private static JobDataMap CloneJobDataMap(JobDataMap? source)
+    {
+        JobDataMap clone = new();
+        if (source is null)
+        {
+            return clone;
+        }
+
+        foreach (KeyValuePair<string, object?> entry in source)
+        {
+            clone[entry.Key] = entry.Value;
+        }
+
+        clone.ClearDirtyFlag();
+        return clone;
+    }
+
+    public void Dispose()
+    {
+        Scheduler.OnSchedulerChanged -= OnSchedulerChanged;
+    }
+}
