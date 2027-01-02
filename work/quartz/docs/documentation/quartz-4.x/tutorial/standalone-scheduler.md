@@ -71,9 +71,9 @@ registration mistake surfaces there rather than at the first job execution.
 ## The factory owns the container
 
 `StandaloneSchedulerFactory` is an `ISchedulerFactory` that also implements `IDisposable` and
-`IAsyncDisposable`. Disposing it disposes the service provider it was built with, which shuts the
-scheduler down and disposes everything the container created — the job store, the thread pool, your own
-registered services.
+`IAsyncDisposable`. Disposing the factory shuts down the schedulers built from its container, including
+any you registered on `Services` with `AddQuartz(name, …)`, and then disposes the service provider, which
+disposes what the container created — the job store, the thread pool, your own registered services.
 
 ```csharp
 await using StandaloneSchedulerFactory factory = QuartzSchedulerBuilder.Create()
@@ -90,6 +90,9 @@ await scheduler.Start();
 
 Prefer `await using`. The synchronous `Dispose()` exists so the type fits `using` in code that cannot
 be async, but `DisposeAsync` is what lets the shutdown actually await.
+
+Neither form waits for running jobs. Call `Shutdown(waitForJobsToComplete: true)` on the scheduler first
+when they should be allowed to finish. Disposing twice, or after a shutdown, is harmless.
 
 **Never disposing is a supported choice.** A console application whose scheduler runs until the process
 ends behaves exactly as it did with the process-lifetime scheduler of earlier versions. The dispose

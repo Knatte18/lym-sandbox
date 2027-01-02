@@ -32,6 +32,8 @@ internal sealed class DefaultSchedulerFactory : ISchedulerFactory
     private readonly ILogger<DefaultSchedulerFactory> logger;
     private readonly SchedulerKey schedulerKey;
     private readonly SemaphoreSlim semaphore = new(1, 1);
+    private IScheduler? built;
+    private bool closed;
 
     public DefaultSchedulerFactory(
         IServiceProvider serviceProvider,
@@ -97,13 +99,43 @@ internal sealed class DefaultSchedulerFactory : ISchedulerFactory
                 return existing;
             }
 
+            ObjectDisposedException.ThrowIf(closed, typeof(StandaloneSchedulerFactory));
+
             var scheduler = await Create(cancellationToken).ConfigureAwait(false);
+            built = scheduler;
             schedulerRepository.Bind(scheduler);
             return scheduler;
         }
         finally
         {
             semaphore.Release();
+        }
+    }
+
+    /// <summary>
+    /// Shuts down the scheduler this factory built, without waiting for its running jobs.
+    /// Does nothing when none was built, and waits for one that is being built.
+    /// The factory builds no scheduler afterwards.
+    /// </summary>
+    internal async ValueTask ShutdownBuiltScheduler(CancellationToken cancellationToken = default)
+    {
+        IScheduler? scheduler;
+        await semaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            closed = true;
+            scheduler = built;
+        }
+        finally
+        {
+            semaphore.Release();
+        }
+
+        // Outside the semaphore: a listener or plugin may ask this factory for its scheduler while it
+        // shuts down.
+        if (scheduler is not null)
+        {
+            await scheduler.DisposeAsync().ConfigureAwait(false);
         }
     }
 

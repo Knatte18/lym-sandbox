@@ -91,6 +91,61 @@ public sealed class SchedulerDisposalTest
     }
 
     [Test]
+    public async Task DisposingAStandaloneFactoryShutsDownTheSchedulersItsContainerBuilt(
+        [Values] bool synchronously,
+        [Values] bool schedulerServiceResolved)
+    {
+        IServiceProvider container = null;
+        QuartzSchedulerBuilder builder = QuartzSchedulerBuilder.Create()
+            .ConfigureScheduler(options => options.InstanceName = "DisposedStandaloneScheduler")
+            .UseJobStore(provider =>
+            {
+                container = provider;
+                return TestJobStores.Ram();
+            });
+        builder.Services.AddQuartz("DisposedNamedScheduler", q => q.UseInMemoryStore());
+
+        StandaloneSchedulerFactory factory = builder.Build();
+        IScheduler scheduler = await factory.GetScheduler();
+        IScheduler named = await container.GetRequiredKeyedService<ISchedulerFactory>("DisposedNamedScheduler").GetScheduler();
+
+        try
+        {
+            await scheduler.Start();
+            await named.Start();
+
+            if (schedulerServiceResolved)
+            {
+                // A container refuses to dispose this service synchronously, whether or not it was used.
+                container.GetRequiredService<IScheduler>().Should().NotBeNull();
+            }
+
+            Func<Task> dispose = async () =>
+            {
+                if (synchronously)
+                {
+                    factory.Dispose();
+                }
+                else
+                {
+                    await factory.DisposeAsync();
+                }
+            };
+
+            await dispose.Should().NotThrowAsync();
+            scheduler.IsShutdown.Should().BeTrue("the factory owns the scheduler it built");
+            named.IsShutdown.Should().BeTrue("a named scheduler in the same container has no other owner");
+
+            await dispose.Should().NotThrowAsync("disposing twice is harmless");
+        }
+        finally
+        {
+            await scheduler.Shutdown();
+            await named.Shutdown();
+        }
+    }
+
+    [Test]
     public async Task DisposingAHandleThatNeverBuiltASchedulerBuildsNothing()
     {
         ISchedulerFactory factory = A.Fake<ISchedulerFactory>();
